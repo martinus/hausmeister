@@ -281,6 +281,17 @@ The menu at the end comes when stdin is a terminal:
 
 Without a terminal, hausmeister ends at once. The exit code is 1 if a step failed, else 0.
 
+With `--then reboot`, `--then poweroff` or `--then reboot-if-needed`, hausmeister acts without the menu:
+
+1. If a step failed or the run was stopped, do nothing, say why, and show the menu. `reboot-if-needed` also does nothing when no step created its reboot file.
+2. Count down 30 seconds on one line: "Reboot in 30 s. Press any key to cancel." A key or `Ctrl-C` cancels, then the menu comes. Without a terminal, it only waits.
+3. Note it in `overview.txt` and `summary.txt` of the run, before it acts: "Reboot at 04:23 (--then reboot-if-needed)." Both files are rendered again from the results, with the note under the other notes. After the reboot started, nothing can be written. A reboot from the menu is noted the same way.
+4. Run `sudo -n systemctl reboot`. It works while the sudo cache of the steps is alive, also over ssh. If it fails, run `systemctl --no-ask-password reboot`: polkit allows it in a local session. Nobody may be there to type a password, so neither may ask.
+
+`--then` goes through the tmux re-exec. When a run is in progress, `hausmeister update --then ...` only attaches to it.
+
+While the steps run, hausmeister holds an inhibitor lock: `systemd-inhibit --what=sleep:idle sleep infinity` in its own process group, stopped after the last step. A laptop that you leave alone does not suspend in the middle of `dnf upgrade`. Without systemd or without the permission, the run goes on without it.
+
 ### Run history
 
 Each run gets its own folder, `~/.local/state/hausmeister/runs/<date>T<time>/`, for example `runs/2026-11-06T04-19-26/`. `runs/last` is a symlink to the newest one. The folder has:
@@ -349,12 +360,13 @@ fwupd = true
 
 ## CLI
 
-Version 1 has two commands: `update` with one option, and `log` to look at earlier runs. All other settings are in the config file. `hausmeister` without a command shows the help.
+Version 1 has two commands: `update` with two options, and `log` to look at earlier runs. All other settings are in the config file. `hausmeister` without a command shows the help.
 
 | Command | What it does |
 | --- | --- |
 | `hausmeister update` | Update hausmeister itself, then run all selected steps that apply. Continue on failures, then show the overview. |
 | `hausmeister update --config` | Open the selection UI, save the selection, and stop. |
+| `hausmeister update --then ACTION` | Like `hausmeister update`, then `reboot`, `poweroff` or `reboot-if-needed` after a countdown of 30 seconds, not when a step failed. See [Show the overview](#6-show-the-overview). |
 | `hausmeister log [N]` | Show the overview of the last run, or of the N-th last run, and the folder of its logs. Works after a reboot. |
 | `hausmeister log --list` | Show one line per kept run, with its number for `hausmeister log N`. |
 | `hausmeister -v`, `--version` | Show the version: `git describe --tags --match 'v*' --always --dirty` of the clone, e.g. `v0.1.0`. `hausmeister update` shows it in its first line and in the overview header. |
@@ -461,6 +473,7 @@ All decisions are made.
 | Install firmware updates? | No. `fwupd` only reports them, and is selected by default. | Firmware updates can need a reboot, so you install them yourself. |
 | A `pip` step? | No | `pip install --user` fails on Ubuntu 24.04 (PEP 668). pipx and uv cover your own Python tools. |
 | End of a run? | A menu: reboot, power off, shell, quit | Useful after a kernel update, like in topgrade. |
+| Reboot when nobody is there? | `--then`, an option per run, not a config setting. Not after a failure. A countdown of 30 s. | You decide each time when you can leave the machine. A failure stays on the screen. The countdown is the last chance to stop it. |
 | Keep the logs of more than one run? | The last 10, each in its own folder with the overview | After a reboot from the end menu, the overview on the screen is gone. `hausmeister log` shows it again. |
 | Config file? | One file. `update --config` rewrites only `[select]`. | Your comments and settings stay untouched. |
 | License? | MIT | Short and permissive, the same as the other projects. |

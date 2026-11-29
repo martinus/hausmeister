@@ -86,7 +86,7 @@ class UpdateHistoryTest(unittest.TestCase):
 
     def update(self, steps_dir, **kwargs):
         with tempfile.TemporaryFile() as out:
-            code = hm.update([steps_dir], self.os_release, self.tmp / "no-ostree", out.fileno(), **kwargs)
+            code = hm.update([steps_dir], self.os_release, self.tmp / "no-ostree", out.fileno(), **kwargs).code
             out.seek(0)
             return code, out.read().decode()
 
@@ -117,6 +117,20 @@ class UpdateHistoryTest(unittest.TestCase):
         self.assertRegex(seen, r"Not finished: b started at \d\d:\d\d:\d\d and has not ended\.")
         self.assertIn("1 ok · not finished", seen)
         self.assertNotIn("Not finished", (self.runs / "last" / "overview.txt").read_text())
+
+    def test_note_after_the_run(self):
+        steps = self.tmp / "steps"
+        make_step(steps, "a")
+        with tempfile.TemporaryFile() as out:
+            end = hm.update([steps], self.os_release, self.tmp / "no-ostree", out.fileno(), runs_dir=self.runs)
+        end.note("Reboot at 04:23 (from the menu).", "reboot at 04:23")
+        overview = (self.runs / "last" / "overview.txt").read_text()
+        self.assertIn("\n Reboot at 04:23 (from the menu).\n", overview)
+        self.assertRegex((self.runs / "last" / "summary.txt").read_text(), r" · 1 ok · reboot at 04:23\n$")
+        end.note("Reboot at 04:23 (from the menu) failed: systemctl reboot failed.", "reboot failed")
+        overview = (self.runs / "last" / "overview.txt").read_text()
+        self.assertNotIn("(from the menu).", overview)  # the new note replaces the old one
+        self.assertIn(" systemctl reboot failed.", overview)
 
     def test_self_line_in_the_saved_overview(self):
         steps = self.tmp / "steps"

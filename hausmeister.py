@@ -8,6 +8,7 @@ one after the other and shows an overview. PLAN.md describes the contract.
 
 import argparse
 import concurrent.futures
+import contextlib
 import curses
 import dataclasses
 import datetime
@@ -29,6 +30,7 @@ import threading
 import time
 import tomllib
 import tty
+from collections.abc import Callable
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -329,9 +331,11 @@ def tmux_session_running(env: dict[str, str]) -> bool:
     return proc.returncode == 0
 
 
-def start_tmux(env: dict[str, str], use_tmux: bool, stdin_is_tty: bool, exec_fn) -> str:
+def start_tmux(
+    env: dict[str, str], use_tmux: bool, stdin_is_tty: bool, exec_fn, argv: tuple[str, ...] = ("update",)
+) -> str:
     """Replace this process with tmux: attach to a running hausmeister session,
-    or start a new one that runs `hausmeister update`. Returns only if the run
+    or start a new one that runs `hausmeister <argv>`. Returns only if the run
     stays in the current terminal, with a note why (empty if already in tmux)."""
     if env.get("TMUX"):
         return ""
@@ -368,7 +372,7 @@ def start_tmux(env: dict[str, str], use_tmux: bool, stdin_is_tty: bool, exec_fn)
                 *(["-e", f"HAUSMEISTER_SELF={env['HAUSMEISTER_SELF']}"] if env.get("HAUSMEISTER_SELF") else []),
                 sys.executable,
                 str(SCRIPT),
-                "update",
+                *argv,
             ],
         )
     return "could not start tmux, running in this terminal."
@@ -808,6 +812,33 @@ def run_step(
     return result, stop
 
 
+# Idle sleep would stop a run that you left alone, e.g. in the middle of dnf.
+INHIBIT = ("systemd-inhibit", "--what=sleep:idle", "--who=hausmeister", "--why=Updating", "sleep", "infinity")
+
+
+@contextlib.contextmanager
+def no_sleep(command: tuple[str, ...] = INHIBIT):
+    """Hold a systemd inhibitor lock while the steps run. Without systemd or
+    without the permission, the run goes on without it."""
+    try:
+        proc = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        proc = None
+    try:
+        yield
+    finally:
+        if proc:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGTERM)  # also the sleep under systemd-inhibit
+            proc.wait()
+
+
 def run_steps(
     steps: list[Step],
     env: dict[str, str],
@@ -931,8 +962,6 @@ def render_overview(
     return "\n".join(out)
 
 
-REBOOT = ["systemctl", "reboot"]
-POWER_OFF = ["systemctl", "poweroff"]
 MENU = " [r] reboot · [p] power off · [s] shell · [q] quit"
 MENU_ITEMS = (("r", "reboot"), ("p", "power off"), ("s", "shell"), ("q", "quit"))
 KEY_CAP, KEY_CAP_END = "\x1b[1;7m", "\x1b[0m"
@@ -948,35 +977,156 @@ def menu_text(colours: bool) -> str:
 QUIT_KEYS = ("q", "Q", "\r", "\n", "", "\x03", "\x04", "\x1b")
 
 
-def read_key(fd: int) -> str:
-    """Read one key without Enter. Returns "" at the end of the input."""
+@contextlib.contextmanager
+def cbreak(fd: int):
+    """Keys come one by one, without Enter. Does nothing if fd is no terminal."""
+    if not os.isatty(fd):
+        yield
+        return
     old = termios.tcgetattr(fd)
     try:
         tty.setcbreak(fd)
-        return os.read(fd, 1).decode(errors="replace")
-    except (OSError, KeyboardInterrupt):
-        return ""
+        yield
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
 
-def end_menu(read, run, exec_fn, shell: str, out_fd: int, colours: bool = False) -> None:
-    """The menu after the overview. read() returns a key, run(argv) an exit
-    code, exec_fn(file, argv) replaces the process with the shell."""
+def read_key(fd: int) -> str:
+    """Read one key without Enter. Returns "" at the end of the input."""
+    try:
+        with cbreak(fd):
+            return os.read(fd, 1).decode(errors="replace")
+    except (OSError, KeyboardInterrupt):
+        return ""
+
+
+def end_menu(read, power_fn, exec_fn, shell: str, out_fd: int, colours: bool = False) -> None:
+    """The menu after the overview. read() returns a key, power_fn("reboot" or
+    "poweroff") True on success, exec_fn(file, argv) replaces the process with
+    the shell."""
     menu = menu_text(colours)
     write_all(out_fd, (menu + "\n").encode())
     while True:
         key = read()
         if key in ("r", "p"):
-            command = REBOOT if key == "r" else POWER_OFF
-            if run(command) == 0:
+            action = "reboot" if key == "r" else "poweroff"
+            if power_fn(action):
                 return
-            write_all(out_fd, f" {' '.join(command)} failed.\n{menu}\n".encode())
+            write_all(out_fd, f" systemctl {action} failed.\n{menu}\n".encode())
         elif key == "s":
             exec_fn(shell, [shell])
             return
         elif key in QUIT_KEYS:
             return
+
+
+# ---------------------------------------------------------------------------
+# --then: reboot or power off when the run is done
+# ---------------------------------------------------------------------------
+
+THEN_CHOICES = ("reboot", "poweroff", "reboot-if-needed")
+COUNTDOWN = 30
+POWER_WORDS = {"reboot": "Reboot", "poweroff": "Power off"}
+# Nobody may be there to type a password. sudo -n works while the sudo cache of
+# the steps is still alive, e.g. over ssh. In a local session, polkit allows
+# systemctl reboot without a password.
+UNATTENDED = (["sudo", "-n", "systemctl"], ["systemctl", "--no-ask-password"])
+
+
+def no_note(line: str, short: str) -> None:
+    pass
+
+
+@dataclasses.dataclass
+class RunEnd:
+    code: int  # 1 if a step failed or the run was stopped, else 0
+    reboot: bool  # a step needs a reboot
+    # note(line, short) saves the overview and the summary of the run again,
+    # with one more line in the overview and one more part in the summary.
+    note: Callable[[str, str], None] = no_note
+
+
+def then_action(then: str, end: RunEnd) -> tuple[str, str]:
+    """The systemctl action for --then, or "" and why it does not run."""
+    action = "poweroff" if then == "poweroff" else "reboot"
+    if end.code != 0:
+        return "", f"--then {then}: a step failed or the run was stopped, so no {POWER_WORDS[action].lower()}."
+    if then == "reboot-if-needed" and not end.reboot:
+        return "", f"--then {then}: no step needs a reboot."
+    return action, ""
+
+
+def key_within(fd: int, timeout: float) -> bool:
+    """True if a key comes within timeout. Without a terminal, only waits."""
+    if not os.isatty(fd):
+        time.sleep(timeout)
+        return False
+    if not select.select([fd], [], [], timeout)[0]:
+        return False
+    os.read(fd, 64)  # all bytes of the key, e.g. of an arrow key
+    return True
+
+
+def countdown(seconds: int, text: str, wait, out_fd: int) -> bool:
+    """Count down on one line. wait(timeout) is True when a key came. Returns
+    True when the time ran out, False when a key or Ctrl-C cancelled it."""
+    try:
+        for left in range(seconds, 0, -1):
+            write_all(out_fd, f"\r {text} in {left:>2} s. Press any key to cancel.".encode())
+            if wait(1.0):
+                break
+        else:
+            write_all(out_fd, b"\n")
+            return True
+    except KeyboardInterrupt:
+        pass
+    write_all(out_fd, b"\n Cancelled.\n")
+    return False
+
+
+def power(action: str, how: str, note, run) -> bool:
+    """Reboot or power off with run(action) -> True on success. The run folder
+    gets the note first: after the reboot started, nothing can be written."""
+    word = POWER_WORDS[action]
+    clock = f"{datetime.datetime.now():%H:%M}"
+    note(f"{word} at {clock} ({how}).", f"{word.lower()} at {clock}")
+    if run(action):
+        return True
+    note(f"{word} at {clock} ({how}) failed: systemctl {action} failed.", f"{action} failed")
+    return False
+
+
+def run_then(then: str, end: RunEnd, out_fd: int, wait, run) -> bool:
+    """--then after the overview. True if the reboot or power off started."""
+    action, why = then_action(then, end)
+    if not action:
+        write_all(out_fd, f" {why}\n".encode())
+        return False
+    if not countdown(COUNTDOWN, POWER_WORDS[action], wait, out_fd):
+        return False
+    if power(action, f"--then {then}", end.note, run):
+        return True
+    write_all(out_fd, f" systemctl {action} failed, also with sudo -n.\n".encode())
+    return False
+
+
+def systemctl(action: str) -> bool:
+    """For the menu: you are there, polkit may ask for the password."""
+    try:
+        return subprocess.run(["systemctl", action]).returncode == 0
+    except OSError:
+        return False
+
+
+def systemctl_unattended(action: str) -> bool:
+    """systemctl reboot or poweroff that never asks for a password."""
+    for prefix in UNATTENDED:
+        try:
+            if subprocess.run([*prefix, action], stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+                return True
+        except OSError:
+            pass
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -1278,7 +1428,7 @@ def update(
     selection: dict[str, bool] | None = None,
     self_result: SelfUpdate | None = None,
     running_version: str = "",
-) -> int:
+) -> RunEnd:
     """Run the selected steps that apply. With runs_dir, the run gets its own
     folder there: the output of each step goes to <step>.log, and the overview
     to overview.txt. The overview is written before each step too, so that it
@@ -1295,22 +1445,24 @@ def update(
         reason = self_result.text if self_result.status == "FAILED" else ""
         first.append(Result(self_step, self_result.status, 0, self_result.duration, reason, self_result.text))
 
-    def save(results: list[Result], stopped: bool, now: datetime.datetime, unfinished: str = "") -> None:
+    def save(results: list[Result], stopped: bool, now: datetime.datetime, line: str = "", short: str = "") -> None:
+        """Write overview.txt and summary.txt, with one more line and part."""
         if not run_dir:
             return
-        all_notes = notes + ([unfinished] if unfinished else [])
+        all_notes = notes + ([line] if line else [])
         text = render_overview(distro, steps, results, started, now, stopped, False, all_notes, running_version)
         try:
             write_atomic(run_dir / OVERVIEW_FILE, text + "\n")
-            write_atomic(run_dir / SUMMARY_FILE, summary_line(results, started, now, unfinished and "not finished"))
+            write_atomic(run_dir / SUMMARY_FILE, summary_line(results, started, now, short) + "\n")
         except OSError:
             pass  # e.g. a full disk. The run goes on.
 
     def before_step(step: Step, results: list[Result]) -> None:
         now = datetime.datetime.now()
-        save(first + results, False, now, f"Not finished: {step.id} started at {now:%H:%M:%S} and has not ended.")
+        line = f"Not finished: {step.id} started at {now:%H:%M:%S} and has not ended."
+        save(first + results, False, now, line, "not finished")
 
-    save(first, False, started, "Not finished: no step has started.")
+    save(first, False, started, "Not finished: no step has started.", "not finished")
     keep_alive = None
     have_sudo = True
     if any(s.sudo for s in to_run):
@@ -1319,7 +1471,8 @@ def update(
             keep_alive = SudoKeepAlive()
             keep_alive.start()
     try:
-        results, stopped = run_steps(to_run, env, os_release, out_fd, have_sudo, run_dir, before_step)
+        with no_sleep():
+            results, stopped = run_steps(to_run, env, os_release, out_fd, have_sudo, run_dir, before_step)
     finally:
         if keep_alive:
             keep_alive.stop()
@@ -1330,7 +1483,8 @@ def update(
         distro, steps, results, started, now, stopped, use_colours(out_fd, env), notes, running_version
     )
     write_all(out_fd, ("\n" + overview + "\n").encode())
-    return 1 if stopped or any(r.failed for r in results) else 0
+    code = 1 if stopped or any(r.failed for r in results) else 0
+    return RunEnd(code, any(r.reboot for r in results), lambda line, short: save(results, stopped, now, line, short))
 
 
 def initial_selection(steps: list[Step], selection: dict[str, bool] | None) -> set[str]:
@@ -1376,6 +1530,12 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command")
     update_parser = commands.add_parser("update", help="run all selected steps that apply, then show an overview")
     update_parser.add_argument("--config", action="store_true", help="choose the steps, save them and stop")
+    update_parser.add_argument(
+        "--then",
+        choices=THEN_CHOICES,
+        help="when the run is done: reboot, power off, or reboot only when a step needs it. "
+        "Not when a step failed. A countdown of 30 s lets you cancel it.",
+    )
     log_parser = commands.add_parser("log", help="show the overview of an earlier run")
     log_parser.add_argument("run", nargs="?", type=int, default=1, help="1 is the last run (default), 2 the one before")
     log_parser.add_argument("--list", action="store_true", help="show one line per kept run")
@@ -1414,34 +1574,39 @@ def main(argv: list[str] | None = None) -> int:
     use_tmux, message = general_setting(config, "tmux")
     if message:
         warn(message)
-    note = start_tmux(dict(os.environ), use_tmux, os.isatty(0), os.execv)
+    note = start_tmux(dict(os.environ), use_tmux, os.isatty(0), os.execv, tuple(argv))
     if note:
         warn(note)
 
-    code = 0
+    end = None
     if selection is None and os.isatty(0):
         # The first run: choose the steps before the first update.
         selection = select_and_save(path, None, "hausmeister · first run · select steps")
         if selection is None:
             print("Nothing saved, nothing updated. Run hausmeister update again to choose the steps.")
     if selection is not None or not os.isatty(0):
-        code = update(
+        end = update(
             [STEPS_DIR, user_steps_dir()],
             runs_dir=runs_dir_path(),
             selection=selection,
             self_result=self_result,
             running_version=version(),
         )
+    if end and args.then:
+        with cbreak(0):
+            if run_then(args.then, end, 1, lambda timeout: key_within(0, timeout), systemctl_unattended):
+                return end.code
     if os.isatty(0):
+        note = end.note if end else no_note
         end_menu(
             lambda: read_key(0),
-            lambda command: subprocess.run(command).returncode,
+            lambda action: power(action, "from the menu", note, systemctl),
             os.execvp,
             os.environ.get("SHELL") or "/bin/sh",
             1,
             use_colours(1, dict(os.environ)),
         )
-    return code
+    return end.code if end else 0
 
 
 if __name__ == "__main__":

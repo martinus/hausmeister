@@ -60,7 +60,7 @@ class UpdateWithSudoTest(unittest.TestCase):
         return self.log.read_text().splitlines() if self.log.exists() else []
 
     def update(self, *dirs):
-        code = hm.update(list(dirs), self.os_release, self.tmp / "no-ostree-booted", self.out.fileno())
+        code = hm.update(list(dirs), self.os_release, self.tmp / "no-ostree-booted", self.out.fileno()).code
         self.out.seek(0)
         return code, self.out.read().decode()
 
