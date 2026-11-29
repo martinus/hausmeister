@@ -1,4 +1,5 @@
-"""Milestone 4: step logs, reasons, the lines in the overview, colours."""
+"""Milestone 4: step logs, reasons, the lines in the overview, colours. The
+folder of each run is in test_run_history.py."""
 
 import datetime
 import os
@@ -46,7 +47,7 @@ class RunnerLogsTest(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ, FAKE_OS_RELEASE=str(self.os_release)))
         self.out = self.enterContext(tempfile.TemporaryFile())
         self.steps = {s.id: s for s in hm.load_steps([FIXTURE_STEPS])}
-        self.logs = self.tmp / "last-run"
+        self.logs = self.tmp / "run"
         self.logs.mkdir()
 
     def run_steps(self, *ids):
@@ -76,43 +77,6 @@ class RunnerLogsTest(unittest.TestCase):
         self.assertEqual(self.run_steps("ok")["ok"].reason, "")
 
 
-class PrepareLogDirTest(unittest.TestCase):
-    def setUp(self):
-        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(mock.patch("sys.stderr", new=self.enterContext(tempfile.TemporaryFile(mode="w+"))))
-
-    def test_removes_only_old_logs(self):
-        logs = self.tmp / "state" / "hausmeister" / "last-run"
-        write(logs / "dnf.log", "old")
-        write(logs / "notes.txt", "keep me")
-        (logs / "folder.log").mkdir()
-        self.assertEqual(hm.prepare_log_dir(logs), logs)
-        self.assertEqual(sorted(p.name for p in logs.iterdir()), ["folder.log", "notes.txt"])
-
-    def test_creates_the_folder(self):
-        logs = self.tmp / "a" / "b"
-        self.assertEqual(hm.prepare_log_dir(logs), logs)
-        self.assertTrue(logs.is_dir())
-
-    def test_unusable_folder(self):
-        blocker = write(self.tmp / "file", "")
-        self.assertIsNone(hm.prepare_log_dir(blocker / "last-run"))
-
-    def test_location(self):
-        with mock.patch.dict(os.environ, XDG_STATE_HOME=str(self.tmp)):
-            self.assertEqual(hm.log_dir_path(), self.tmp / "hausmeister" / "last-run")
-
-    def test_update_writes_logs(self):
-        os_release = write(self.tmp / "os-release", FEDORA_44)
-        logs = self.tmp / "logs"
-        with mock.patch.dict(os.environ, FAKE_OS_RELEASE=str(os_release)), tempfile.TemporaryFile() as out:
-            hm.update([FIXTURE_STEPS], os_release, self.tmp / "no-ostree", out.fileno(), log_dir=logs)
-            out.seek(0)
-            text = out.read().decode()
-        self.assertTrue((logs / "ok.log").is_file())
-        self.assertIn(f"   Full log: {logs / 'fail.log'}\n", text)
-
-
 class OverviewDetailsTest(unittest.TestCase):
     def render(self, result, colours=False):
         started = datetime.datetime(2026, 11, 6, 4, 19, 0)
@@ -123,12 +87,10 @@ class OverviewDetailsTest(unittest.TestCase):
         return hm.Result(step, "FAILED", 1, 6.2, **kwargs)
 
     def test_important_lines_and_log(self):
-        log = Path.home() / ".local" / "state" / "hausmeister" / "last-run" / "rustup.log"
+        log = Path.home() / ".local" / "state" / "hausmeister" / "runs" / "1" / "rustup.log"
         tail = ["info: syncing", "error: could not download", "info: rollback", "done"]
         text = self.render(self.failed(tail=tail, log=log))
-        self.assertIn(
-            "   > error: could not download\n   Full log: ~/.local/state/hausmeister/last-run/rustup.log", text
-        )
+        self.assertIn("   > error: could not download\n   Full log: ~/.local/state/hausmeister/runs/1/rustup.log", text)
         self.assertNotIn("info: syncing", text)
 
     def test_log_outside_home(self):
