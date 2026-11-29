@@ -302,7 +302,7 @@ Each run gets its own folder, `~/.local/state/hausmeister/runs/<date>T<time>/`, 
 
 hausmeister writes `overview.txt` and `summary.txt` at the start of the run and before each step too, with a note like "Not finished: dnf started at 04:19:31 and has not ended." When the machine crashes or hangs during a run, the overview shows how far it came. At the end of the run, the full overview replaces it.
 
-hausmeister keeps the last 10 runs and removes the older folders. Only folders with a run name count, other files in `runs/` stay. Up to v0.4, hausmeister kept only the last run in `last-run/`. The first run with the new version removes the logs there, and the folder when it is empty.
+hausmeister keeps the last 10 runs and removes the older folders. Only folders with a run name count, other files in `runs/` stay. Up to v0.1.2, hausmeister kept only the last run in `last-run/`. The first run with the new version removes the logs there, and the folder when it is empty.
 
 ## Selection UI and config file
 

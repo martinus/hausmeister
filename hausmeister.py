@@ -1332,7 +1332,7 @@ def new_run_dir(runs_dir: Path, now: datetime.datetime, keep: int = KEEP_RUNS) -
 
 
 def remove_last_run(folder: Path) -> None:
-    """Up to v0.4, hausmeister kept only the last run, in last-run/. Remove its
+    """Up to v0.1.2, hausmeister kept only the last run, in last-run/. Remove its
     logs, and the folder when nothing else is in it."""
     try:
         for log in folder.glob("*.log"):
