@@ -5,8 +5,12 @@ $SUDO dnf upgrade --refresh -y || exit 1
 
 # needs-restarting exits with 1 when a reboot is needed. dnf4 needs
 # dnf-plugins-core for it, so first check that the command exists.
+# It loads the repositories. As root it uses the cache that the upgrade just
+# refreshed. As your user, dnf5 has its own cache in ~/.cache/libdnf5 and
+# downloads the metadata of all repositories again, for half a minute.
 if dnf needs-restarting --help >/dev/null 2>&1; then
-    dnf needs-restarting -r >/dev/null 2>&1
+    echo "Checking if a reboot is needed: dnf needs-restarting -r"
+    $SUDO dnf needs-restarting -r >/dev/null 2>&1
     [ $? -eq 1 ] && touch "$HAUSMEISTER_REBOOT"
 fi
 exit 0

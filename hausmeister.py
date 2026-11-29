@@ -314,6 +314,25 @@ def self_update(script: Path, argv: list[str], exec_fn) -> SelfUpdate:
 TMUX_SESSION = "hausmeister"
 
 
+def tmux_window_name(name: str) -> None:
+    """Rename the tmux window of this pane: the status line at the bottom
+    shows it instead of "python3". Does nothing outside tmux."""
+    pane = os.environ.get("TMUX_PANE")
+    tmux = shutil.which("tmux")
+    if not (os.environ.get("TMUX") and pane and tmux):
+        return
+    try:
+        subprocess.run(
+            [tmux, "rename-window", "-t", pane, name],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=GIT_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def tmux_session_running(env: dict[str, str]) -> bool:
     tmux = shutil.which("tmux", path=env.get("PATH"))
     if not tmux:
@@ -761,11 +780,19 @@ def describe_exit(exit_code: int) -> str:
 
 
 def run_step(
-    step: Step, env: dict[str, str], version_id: str, os_release: Path, out_fd: int, log_dir: Path | None = None
+    step: Step,
+    env: dict[str, str],
+    version_id: str,
+    os_release: Path,
+    out_fd: int,
+    log_dir: Path | None = None,
+    position: str = "",
 ) -> tuple[Result, bool]:
-    """Run one update. Returns the result and True if the user wants to stop the run."""
+    """Run one update. position is e.g. "2/7" for the header. Returns the result
+    and True if the user wants to stop the run."""
     clock = datetime.datetime.now().strftime("%H:%M:%S")
-    write_all(out_fd, f"\n── {clock} · {step.id} · {step.title} ──\n".encode())
+    header = " · ".join(filter(None, [clock, position, step.id, step.title]))
+    write_all(out_fd, f"\n── {header} ──\n".encode())
     with tempfile.TemporaryDirectory(prefix=f"hausmeister-{step.id}-") as tmp:
         files = Path(tmp)
         step_env = dict(
@@ -850,18 +877,20 @@ def run_steps(
 ) -> tuple[list[Result], bool]:
     """Run the steps in sequence. A failure does not stop the run, two Ctrl-C
     within 2 seconds do. Without have_sudo, the steps with sudo = true fail
-    without running. before_step(step, results) is called before each step
-    starts. Returns the results and True if the run was stopped."""
+    without running. before_step(step, position, results) is called before
+    each step starts, position is e.g. "2/7". Returns the results and True if
+    the run was stopped."""
     results = []
-    for step in steps:
+    for number, step in enumerate(steps, 1):
         if step.sudo and not have_sudo:
             results.append(Result(step, "FAILED", 0, 0.0, reason=NO_SUDO, ran=False))
             continue
+        position = f"{number}/{len(steps)}"
         if before_step:
-            before_step(step, results)
+            before_step(step, position, results)
         # Read it before each step, so that only the step that changed it fails.
         version_id = read_os_release(os_release).get("VERSION_ID", "")
-        result, stop = run_step(step, env, version_id, os_release, out_fd, log_dir)
+        result, stop = run_step(step, env, version_id, os_release, out_fd, log_dir, position)
         results.append(result)
         if stop:
             return results, True
@@ -962,8 +991,8 @@ def render_overview(
     return "\n".join(out)
 
 
-MENU = " [r] reboot · [p] power off · [s] shell · [q] quit"
-MENU_ITEMS = (("r", "reboot"), ("p", "power off"), ("s", "shell"), ("q", "quit"))
+MENU = " [r] reboot · [p] power off · [q] quit"
+MENU_ITEMS = (("r", "reboot"), ("p", "power off"), ("q", "quit"))
 KEY_CAP, KEY_CAP_END = "\x1b[1;7m", "\x1b[0m"
 
 
@@ -1000,10 +1029,9 @@ def read_key(fd: int) -> str:
         return ""
 
 
-def end_menu(read, power_fn, exec_fn, shell: str, out_fd: int, colours: bool = False) -> None:
+def end_menu(read, power_fn, out_fd: int, colours: bool = False) -> None:
     """The menu after the overview. read() returns a key, power_fn("reboot" or
-    "poweroff") True on success, exec_fn(file, argv) replaces the process with
-    the shell."""
+    "poweroff") True on success."""
     menu = menu_text(colours)
     write_all(out_fd, (menu + "\n").encode())
     while True:
@@ -1013,9 +1041,6 @@ def end_menu(read, power_fn, exec_fn, shell: str, out_fd: int, colours: bool = F
             if power_fn(action):
                 return
             write_all(out_fd, f" systemctl {action} failed.\n{menu}\n".encode())
-        elif key == "s":
-            exec_fn(shell, [shell])
-            return
         elif key in QUIT_KEYS:
             return
 
@@ -1428,11 +1453,14 @@ def update(
     selection: dict[str, bool] | None = None,
     self_result: SelfUpdate | None = None,
     running_version: str = "",
+    title=None,
 ) -> RunEnd:
     """Run the selected steps that apply. With runs_dir, the run gets its own
     folder there: the output of each step goes to <step>.log, and the overview
     to overview.txt. The overview is written before each step too, so that it
-    shows how far a run came that never ended, e.g. after a crash."""
+    shows how far a run came that never ended, e.g. after a crash.
+    title(text) shows the progress, e.g. "2/7 dnf", and at the end "done"."""
+    title = title or (lambda text: None)
     distro, steps, env = discover(steps_dirs, os_release, ostree_booted)
     write_all(out_fd, f"{' '.join(filter(None, ['hausmeister', running_version]))} · {distro.name}\n".encode())
 
@@ -1457,7 +1485,8 @@ def update(
         except OSError:
             pass  # e.g. a full disk. The run goes on.
 
-    def before_step(step: Step, results: list[Result]) -> None:
+    def before_step(step: Step, position: str, results: list[Result]) -> None:
+        title(f"{position} {step.id}")
         now = datetime.datetime.now()
         line = f"Not finished: {step.id} started at {now:%H:%M:%S} and has not ended."
         save(first + results, False, now, line, "not finished")
@@ -1483,7 +1512,9 @@ def update(
         distro, steps, results, started, now, stopped, use_colours(out_fd, env), notes, running_version
     )
     write_all(out_fd, ("\n" + overview + "\n").encode())
-    code = 1 if stopped or any(r.failed for r in results) else 0
+    failed = sum(r.failed for r in results)
+    title("stopped" if stopped else f"{failed} failed" if failed else "done")
+    code = 1 if stopped or failed else 0
     return RunEnd(code, any(r.reboot for r in results), lambda line, short: save(results, stopped, now, line, short))
 
 
@@ -1591,6 +1622,7 @@ def main(argv: list[str] | None = None) -> int:
             selection=selection,
             self_result=self_result,
             running_version=version(),
+            title=tmux_window_name,
         )
     if end and args.then:
         with cbreak(0):
@@ -1601,8 +1633,6 @@ def main(argv: list[str] | None = None) -> int:
         end_menu(
             lambda: read_key(0),
             lambda action: power(action, "from the menu", note, systemctl),
-            os.execvp,
-            os.environ.get("SHELL") or "/bin/sh",
             1,
             use_colours(1, dict(os.environ)),
         )
