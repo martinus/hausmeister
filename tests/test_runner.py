@@ -38,8 +38,23 @@ class RunnerTest(unittest.TestCase):
         r = self.run_steps("ok")["ok"]
         self.assertEqual((r.status, r.exit_code, r.reason, r.note, r.reboot), ("ok", 0, "", "", False))
         self.assertEqual(r.tail, ["all fine"])
-        self.assertRegex(self.output(), r"── \d\d:\d\d:\d\d · ok · Prints and succeeds ──\n")
+        self.assertRegex(self.output(), r"── \d\d:\d\d:\d\d · 1/1 · ok · Prints and succeeds ──\n")
         self.assertIn("all fine", self.output())
+
+    def test_position(self):
+        seen = []
+        steps = [self.all_steps[i] for i in ("fail", "ok")]
+        before = lambda step, position, results: seen.append((step.id, position, len(results)))  # noqa: E731
+        hm.run_steps(steps, hm.base_env(DISTRO), self.os_release, self.out.fileno(), before_step=before)
+        self.assertEqual(seen, [("fail", "1/2", 0), ("ok", "2/2", 1)])
+        self.assertRegex(self.output(), r"· 1/2 · fail · Fails ──\n(.|\n)*· 2/2 · ok · Prints and succeeds ──\n")
+
+    def test_no_sudo_counts_too(self):
+        steps = [hm.Step(id="root", path=self.tmp, name="Root", sudo=True), self.all_steps["ok"]]
+        seen = []
+        before = lambda step, position, results: seen.append((step.id, position))  # noqa: E731
+        hm.run_steps(steps, hm.base_env(DISTRO), self.os_release, self.out.fileno(), False, before_step=before)
+        self.assertEqual(seen, [("ok", "2/2")])
 
     def test_failure_does_not_stop_the_run(self):
         results = self.run_steps("fail", "ok")
@@ -230,6 +245,30 @@ class UpdateCommandTest(unittest.TestCase):
         self.assertIn(" hausmeister · Fedora Linux 44 · ", out)
         self.assertIn(" ✘ reason · exit code 3\n   Reason: Network is down", out)
         self.assertIn(" Reboot needed (reboot).", out)
+
+    def test_title(self):
+        titles = []
+        steps = self.tmp / "steps"
+        for i, step_id in enumerate(("a", "b"), 1):
+            write(steps / step_id / "info.toml", f'name = "{step_id}"\norder = {i}\n')
+            write(steps / step_id / "update", "#!/bin/sh\nexit 0\n", executable=True)
+        hm.update([steps], self.os_release, self.tmp / "x", self.out.fileno(), title=titles.append)
+        self.assertEqual(titles, ["1/2 a", "2/2 b", "done"])
+        titles.clear()
+        hm.update([FIXTURE_STEPS], self.os_release, self.tmp / "x", self.out.fileno(), title=titles.append)
+        self.assertRegex(titles[-1], r"^\d+ failed$")
+
+    def test_tmux_window_name(self):
+        bin_dir = self.tmp / "bin"
+        log = self.tmp / "tmux.log"
+        write(bin_dir / "tmux", f'#!/bin/sh\necho "$*" >> {log}\n', executable=True)
+        env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "TMUX": "/tmp/tmux-1000/default,1,0", "TMUX_PANE": "%3"}
+        with mock.patch.dict(os.environ, env):
+            hm.tmux_window_name("2/7 dnf")
+        self.assertEqual(log.read_text(), "rename-window -t %3 2/7 dnf\n")
+        with mock.patch.dict(os.environ, {"PATH": env["PATH"]}, clear=True):
+            hm.tmux_window_name("outside of tmux")
+        self.assertEqual(log.read_text(), "rename-window -t %3 2/7 dnf\n")
 
     def test_refuses_root(self):
         with mock.patch.object(hm.os, "geteuid", return_value=0), mock.patch.object(hm, "update") as update:

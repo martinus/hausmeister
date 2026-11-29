@@ -198,12 +198,14 @@ The overview shows the change, for example "self: v0.3.0 → v0.4.0". If the new
 
 1. If `$TMUX` is set, you are already in tmux. Continue in the current pane. The re-exec in item 3 uses this check too, so it needs no extra option.
 2. If a session with the name `hausmeister` exists, attach to it (`tmux attach -t hausmeister`). A run is already in progress, so do not start a second one.
-3. Otherwise replace the process with `os.execvp`: `tmux new-session -s hausmeister -e PATH=$PATH -e HAUSMEISTER_UPDATED=1 <python> <hausmeister.py> update`. The second `-e` prevents a second self-update check inside tmux.
+3. Otherwise replace the process with `os.execvp`: `tmux new-session -s hausmeister -e PATH=$PATH -e HAUSMEISTER_UPDATED=1 <python> <hausmeister.py> update [options]`. The second `-e` prevents a second self-update check inside tmux. The options, e.g. `--then reboot`, go along.
 4. If tmux is not installed, or `tmux = false` is in the config, or stdin is not a terminal (tmux needs one), run in the current terminal and show a short note.
 
 Why `-e PATH=$PATH`: if a tmux server is already running, the new session gets the environment of the server, not of your shell. Then tools in `~/.cargo/bin` or `~/.local/bin` can be missing, and their steps show as "not installed".
 
 You can detach with `Ctrl-b d`. Type `hausmeister update` again to attach to the running update.
+
+The window name in the status line at the bottom shows the progress: `2/7 dnf` while a step runs, and `done`, `1 failed` or `stopped` at the end. hausmeister sets it with `tmux rename-window -t $TMUX_PANE`. Without it, tmux shows the program, `python3`.
 
 ### 3. Find the steps that apply
 
@@ -227,7 +229,7 @@ This part runs inside tmux. On Fedora and Ubuntu, sudo stores the cache per term
 
 1. Read `VERSION_ID` from `/etc/os-release` and remember it.
 2. Run the steps that apply, sorted by `order`, then by id.
-3. Show a header line with the clock time and the step name, for example `── 04:19:26 · rustup · Rust toolchains ──`. When you attach to tmux later, you see when each step started and which one is still running.
+3. Show a header line with the clock time, the position and the step name, for example `── 04:19:26 · 5/7 · rustup · Rust toolchains ──`. When you attach to tmux later, you see when each step started and which one is still running.
 4. Run `update` with stdout and stderr on a new pseudo-terminal (`pty.openpty`), so progress bars work. stdin and the controlling terminal stay the ones of hausmeister, so prompts and `Ctrl-C` reach the step directly. Do not use `pty.spawn`: it makes the new pseudo-terminal the controlling terminal of the step, and then `sudo -n` does not find the cached password (see part 4). The output goes directly to the screen. hausmeister also copies it to `<step>.log` in the folder of the run (see [Run history](#run-history)) and keeps the last 40 lines in memory.
 5. Record the exit code (`os.waitstatus_to_exitcode`), the duration, the first line of the reason file, the first line of the note file, and if the reboot file exists.
 6. If the step fails, continue with the next step. Do not ask.
@@ -257,7 +259,7 @@ The overview shows one line per step that ran, then one short line for the steps
    > error: could not download file from 'https://static.rust-lang.org/...'
    Full log: ~/.local/state/hausmeister/runs/2026-11-06T04-19-26/rustup.log
 
- [r] reboot · [p] power off · [s] shell · [q] quit
+ [r] reboot · [p] power off · [q] quit
 ```
 
 A step line shows the note of the step if there is one, else the step name.
@@ -276,7 +278,6 @@ The menu at the end comes when stdin is a terminal:
 
 - `r` runs `systemctl reboot`.
 - `p` runs `systemctl poweroff`.
-- `s` opens your `$SHELL` in the same pane. When you leave the shell, hausmeister ends.
 - `q` or `Enter` ends hausmeister. In tmux mode, the pane then closes.
 
 Without a terminal, hausmeister ends at once. The exit code is 1 if a step failed, else 0.
@@ -472,7 +473,7 @@ All decisions are made.
 | `apt-get full-upgrade` or `upgrade`? | `full-upgrade` | Both stay in the current release. You watch the run in tmux and can stop it. |
 | Install firmware updates? | No. `fwupd` only reports them, and is selected by default. | Firmware updates can need a reboot, so you install them yourself. |
 | A `pip` step? | No | `pip install --user` fails on Ubuntu 24.04 (PEP 668). pipx and uv cover your own Python tools. |
-| End of a run? | A menu: reboot, power off, shell, quit | Useful after a kernel update, like in topgrade. |
+| End of a run? | A menu: reboot, power off, quit | Useful after a kernel update, like in topgrade. Up to v0.2.0 it also had `s` for a shell in the pane. Nobody used it. |
 | Reboot when nobody is there? | `--then`, an option per run, not a config setting. Not after a failure. A countdown of 30 s. | You decide each time when you can leave the machine. A failure stays on the screen. The countdown is the last chance to stop it. |
 | Keep the logs of more than one run? | The last 10, each in its own folder with the overview | After a reboot from the end menu, the overview on the screen is gone. `hausmeister log` shows it again. |
 | Config file? | One file. `update --config` rewrites only `[select]`. | Your comments and settings stay untouched. |

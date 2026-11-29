@@ -1,6 +1,6 @@
 """tmux re-exec, [general] config and the end menu. The tests use a fake tmux
 script and fake exec and run functions: nothing starts the real tmux,
-systemctl or a shell."""
+systemctl."""
 
 import os
 import pty
@@ -148,17 +148,14 @@ class ConfigTest(unittest.TestCase):
 class EndMenuTest(unittest.TestCase):
     def menu(self, keys, ok=True):
         keys = iter(keys)
-        self.runs, self.execs = [], []
+        self.runs = []
         out = self.enterContext(tempfile.TemporaryFile())
 
         def run(action):
             self.runs.append(action)
             return ok
 
-        def exec_fn(file, argv):
-            self.execs.append((file, argv))
-
-        hm.end_menu(lambda: next(keys), run, exec_fn, "/bin/fake-shell", out.fileno())
+        hm.end_menu(lambda: next(keys), run, out.fileno())
         out.seek(0)
         return out.read().decode()
 
@@ -166,22 +163,22 @@ class EndMenuTest(unittest.TestCase):
         for key in ("q", "\n", "\r", "", "\x03", "\x04", "\x1b"):
             with self.subTest(key=key):
                 self.assertEqual(self.menu([key]), hm.MENU + "\n")
-                self.assertEqual((self.runs, self.execs), ([], []))
+                self.assertEqual(self.runs, [])
 
     def test_colours(self):
         keys = iter(["p", "q"])
         with tempfile.TemporaryFile() as out:
-            hm.end_menu(lambda: next(keys), lambda action: False, None, "/bin/sh", out.fileno(), colours=True)
+            hm.end_menu(lambda: next(keys), lambda action: False, out.fileno(), colours=True)
             out.seek(0)
             text = out.read().decode()
         cap = "\x1b[1;7m"
-        menu = f" {cap} r \x1b[0m reboot   {cap} p \x1b[0m power off   {cap} s \x1b[0m shell   {cap} q \x1b[0m quit"
+        menu = f" {cap} r \x1b[0m reboot   {cap} p \x1b[0m power off   {cap} q \x1b[0m quit"
         self.assertEqual(text, f"{menu}\n systemctl poweroff failed.\n{menu}\n")
         self.assertEqual(hm.menu_text(False), hm.MENU)
 
     def test_other_keys_are_ignored(self):
-        self.menu(["x", "R", "q"])
-        self.assertEqual((self.runs, self.execs), ([], []))
+        self.menu(["x", "R", "s", "q"])  # s was the shell, up to v0.2.0
+        self.assertEqual(self.runs, [])
 
     def test_reboot(self):
         self.menu(["r"])
@@ -191,11 +188,6 @@ class EndMenuTest(unittest.TestCase):
         out = self.menu(["p", "q"], ok=False)
         self.assertEqual(self.runs, ["poweroff"])
         self.assertIn(" systemctl poweroff failed.\n", out)
-
-    def test_shell(self):
-        self.menu(["s"])
-        self.assertEqual(self.execs, [("/bin/fake-shell", ["/bin/fake-shell"])])
-        self.assertEqual(self.runs, [])
 
 
 class MainTest(unittest.TestCase):
@@ -233,7 +225,7 @@ class MainTest(unittest.TestCase):
         start_tmux, end_menu = self.run_main(None, stdin_is_tty=True)
         self.assertTrue(start_tmux.call_args.args[1])
         end_menu.assert_called_once()
-        self.assertTrue(end_menu.call_args.args[5])  # colours: isatty is True, TERM is set in setUp
+        self.assertTrue(end_menu.call_args.args[3])  # colours: isatty is True, TERM is set in setUp
         _, end_menu = self.run_main(None, stdin_is_tty=False)
         end_menu.assert_not_called()
 
