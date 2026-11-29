@@ -17,7 +17,7 @@
 
  ✘ rustup · exit code 1
    > error: could not download file from 'https://static.rust-lang.org/...'
-   Full log: ~/.local/state/hausmeister/last-run/rustup.log
+   Full log: ~/.local/state/hausmeister/runs/2026-11-29T04-19-26/rustup.log
 
  [r] reboot · [p] power off · [s] shell · [q] quit
 ```
@@ -29,6 +29,7 @@ What it does:
 * Asks for the sudo password one time, and keeps it alive during the run.
 * Runs inside tmux. Detach with `Ctrl-b d`, run `hausmeister update` again to see it.
 * A failed step does not stop the others. The overview at the end shows what failed, why, and where the log is.
+* Keeps the overview and the logs of the last 10 runs. After a reboot, `hausmeister log` shows what happened.
 * Updates itself to the newest release before each run.
 
 It is made for Fedora (also Fedora Atomic) and Ubuntu 24.04 or newer. It needs Python 3.12 or newer and git. tmux is optional.
@@ -49,6 +50,9 @@ The checkout of the newest tag is important. On a branch, hausmeister treats the
 ```bash
 hausmeister update            # update everything you selected
 hausmeister update --config   # choose the steps, save them, and stop
+hausmeister log               # show the overview of the last run
+hausmeister log 2             # the run before it
+hausmeister log --list        # one line per kept run
 hausmeister -v                # show the version
 ```
 
@@ -138,7 +142,11 @@ rustup = true
 
 `hausmeister update --config` rewrites only the `[select]` table. The rest of the file, with your comments, stays as it is.
 
-The output of each step of the last run is in `~/.local/state/hausmeister/last-run/<step>.log`.
+## Logs
+
+Each run has its own folder in `~/.local/state/hausmeister/runs/`, e.g. `runs/2026-11-29T04-19-26/`, with the output of each step in `<step>.log` and the overview in `overview.txt`. `runs/last` points to the newest run. hausmeister keeps the last 10 runs.
+
+hausmeister also writes the overview before each step. If the machine crashes during a run, `hausmeister log` shows which steps were done and which step was running.
 
 ## Updates and going back
 

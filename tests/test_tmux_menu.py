@@ -215,7 +215,7 @@ class MainTest(unittest.TestCase):
         self.select_and_save = self.enterContext(mock.patch.object(hm, "select_and_save", return_value={}))
         self.assertEqual(hm.main(["update"]), 1)
         update.assert_called_once()
-        self.assertEqual(update.call_args.kwargs["log_dir"], tmp / "state" / "hausmeister" / "last-run")
+        self.assertEqual(update.call_args.kwargs["runs_dir"], tmp / "state" / "hausmeister" / "runs")
         return start_tmux, end_menu
 
     def test_tmux_false_in_config(self):

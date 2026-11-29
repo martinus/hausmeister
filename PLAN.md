@@ -228,7 +228,7 @@ This part runs inside tmux. On Fedora and Ubuntu, sudo stores the cache per term
 1. Read `VERSION_ID` from `/etc/os-release` and remember it.
 2. Run the steps that apply, sorted by `order`, then by id.
 3. Show a header line with the clock time and the step name, for example `── 04:19:26 · rustup · Rust toolchains ──`. When you attach to tmux later, you see when each step started and which one is still running.
-4. Run `update` with stdout and stderr on a new pseudo-terminal (`pty.openpty`), so progress bars work. stdin and the controlling terminal stay the ones of hausmeister, so prompts and `Ctrl-C` reach the step directly. Do not use `pty.spawn`: it makes the new pseudo-terminal the controlling terminal of the step, and then `sudo -n` does not find the cached password (see part 4). The output goes directly to the screen. hausmeister also copies it to `~/.local/state/hausmeister/last-run/<step>.log` and keeps the last 40 lines in memory.
+4. Run `update` with stdout and stderr on a new pseudo-terminal (`pty.openpty`), so progress bars work. stdin and the controlling terminal stay the ones of hausmeister, so prompts and `Ctrl-C` reach the step directly. Do not use `pty.spawn`: it makes the new pseudo-terminal the controlling terminal of the step, and then `sudo -n` does not find the cached password (see part 4). The output goes directly to the screen. hausmeister also copies it to `<step>.log` in the folder of the run (see [Run history](#run-history)) and keeps the last 40 lines in memory.
 5. Record the exit code (`os.waitstatus_to_exitcode`), the duration, the first line of the reason file, the first line of the note file, and if the reboot file exists.
 6. If the step fails, continue with the next step. Do not ask.
 7. `Ctrl-C` stops the current step and marks it as "cancelled". A second `Ctrl-C` in 2 seconds stops the full run. The overview comes in both cases.
@@ -255,7 +255,7 @@ The overview shows one line per step that ran, then one short line for the steps
  ✘ rustup · exit code 1
    Reason: A download failed. Check the network and run again.
    > error: could not download file from 'https://static.rust-lang.org/...'
-   Full log: ~/.local/state/hausmeister/last-run/rustup.log
+   Full log: ~/.local/state/hausmeister/runs/2026-11-06T04-19-26/rustup.log
 
  [r] reboot · [p] power off · [s] shell · [q] quit
 ```
@@ -280,6 +280,18 @@ The menu at the end comes when stdin is a terminal:
 - `q` or `Enter` ends hausmeister. In tmux mode, the pane then closes.
 
 Without a terminal, hausmeister ends at once. The exit code is 1 if a step failed, else 0.
+
+### Run history
+
+Each run gets its own folder, `~/.local/state/hausmeister/runs/<date>T<time>/`, for example `runs/2026-11-06T04-19-26/`. `runs/last` is a symlink to the newest one. The folder has:
+
+- `<step>.log`: the output of each step that ran.
+- `overview.txt`: the overview, without colours and without the menu.
+- `summary.txt`: one line for `hausmeister log --list`, for example `2026-11-06 04:19 · 4 min 12 s · 5 ok, 1 failed: rustup · reboot needed`.
+
+hausmeister writes `overview.txt` and `summary.txt` at the start of the run and before each step too, with a note like "Not finished: dnf started at 04:19:31 and has not ended." When the machine crashes or hangs during a run, the overview shows how far it came. At the end of the run, the full overview replaces it.
+
+hausmeister keeps the last 10 runs and removes the older folders. Only folders with a run name count, other files in `runs/` stay. Up to v0.4, hausmeister kept only the last run in `last-run/`. The first run with the new version removes the logs there, and the folder when it is empty.
 
 ## Selection UI and config file
 
@@ -337,12 +349,14 @@ fwupd = true
 
 ## CLI
 
-Version 1 has one command with one option. All other settings are in the config file. `hausmeister` without a command shows the help.
+Version 1 has two commands: `update` with one option, and `log` to look at earlier runs. All other settings are in the config file. `hausmeister` without a command shows the help.
 
 | Command | What it does |
 | --- | --- |
 | `hausmeister update` | Update hausmeister itself, then run all selected steps that apply. Continue on failures, then show the overview. |
 | `hausmeister update --config` | Open the selection UI, save the selection, and stop. |
+| `hausmeister log [N]` | Show the overview of the last run, or of the N-th last run, and the folder of its logs. Works after a reboot. |
+| `hausmeister log --list` | Show one line per kept run, with its number for `hausmeister log N`. |
 | `hausmeister -v`, `--version` | Show the version: `git describe --tags --match 'v*' --always --dirty` of the clone, e.g. `v0.1.0`. `hausmeister update` shows it in its first line and in the overview header. |
 
 There are no other options. The tmux re-exec needs no hidden option, because it checks `$TMUX`. Without a dry run, the tests must cover the logic of the core, and you can test each step by hand (see Tests).
@@ -447,5 +461,6 @@ All decisions are made.
 | Install firmware updates? | No. `fwupd` only reports them, and is selected by default. | Firmware updates can need a reboot, so you install them yourself. |
 | A `pip` step? | No | `pip install --user` fails on Ubuntu 24.04 (PEP 668). pipx and uv cover your own Python tools. |
 | End of a run? | A menu: reboot, power off, shell, quit | Useful after a kernel update, like in topgrade. |
+| Keep the logs of more than one run? | The last 10, each in its own folder with the overview | After a reboot from the end menu, the overview on the screen is gone. `hausmeister log` shows it again. |
 | Config file? | One file. `update --config` rewrites only `[select]`. | Your comments and settings stay untouched. |
 | License? | MIT | Short and permissive, the same as the other projects. |

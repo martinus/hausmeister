@@ -518,25 +518,29 @@ def rewrite_select(text: str, selection: dict[str, bool]) -> str:
     return "".join(lines[:start]) + table + rest
 
 
-def save_selection(path: Path, selection: dict[str, bool]) -> None:
-    """Rewrite [select] in the config file. Write a temporary file, then
-    os.replace: a crash cannot leave a half-written config."""
-    try:
-        text = path.read_text()
-        mode = path.stat().st_mode & 0o777
-    except FileNotFoundError:
-        text, mode = "", 0o644
-    new = rewrite_select(text, selection)
+def write_atomic(path: Path, text: str, mode: int = 0o644) -> None:
+    """Write a temporary file, then os.replace: a crash cannot leave a
+    half-written file, and a reader sees the old or the new text."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
         with os.fdopen(fd, "w") as f:
-            f.write(new)
+            f.write(text)
         os.chmod(tmp, mode)
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def save_selection(path: Path, selection: dict[str, bool]) -> None:
+    """Rewrite [select] in the config file."""
+    try:
+        text = path.read_text()
+        mode = path.stat().st_mode & 0o777
+    except FileNotFoundError:
+        text, mode = "", 0o644
+    write_atomic(path, rewrite_select(text, selection), mode)
 
 
 # ---------------------------------------------------------------------------
@@ -610,7 +614,7 @@ def evaluate(steps: list[Step], env: dict[str, str], timeout: float = CHECK_TIME
 @dataclasses.dataclass
 class Result:
     step: Step
-    status: str  # "ok", "FAILED" or "cancelled"
+    status: str  # "ok", "FAILED" or "cancelled". The self line can be "skipped".
     exit_code: int
     duration: float
     reason: str = ""
@@ -619,6 +623,10 @@ class Result:
     tail: list[str] = dataclasses.field(default_factory=list)
     ran: bool = True
     log: Path | None = None
+
+    @property
+    def failed(self) -> bool:
+        return self.status not in ("ok", "skipped")
 
 
 def write_all(fd: int, data: bytes) -> None:
@@ -807,15 +815,19 @@ def run_steps(
     out_fd: int,
     have_sudo: bool = True,
     log_dir: Path | None = None,
+    before_step=None,
 ) -> tuple[list[Result], bool]:
     """Run the steps in sequence. A failure does not stop the run, two Ctrl-C
     within 2 seconds do. Without have_sudo, the steps with sudo = true fail
-    without running. Returns the results and True if the run was stopped."""
+    without running. before_step(step, results) is called before each step
+    starts. Returns the results and True if the run was stopped."""
     results = []
     for step in steps:
         if step.sudo and not have_sudo:
             results.append(Result(step, "FAILED", 0, 0.0, reason=NO_SUDO, ran=False))
             continue
+        if before_step:
+            before_step(step, results)
         # Read it before each step, so that only the step that changed it fails.
         version_id = read_os_release(os_release).get("VERSION_ID", "")
         result, stop = run_step(step, env, version_id, os_release, out_fd, log_dir)
@@ -907,7 +919,7 @@ def render_overview(
         out += [f" Reboot needed ({', '.join(reboot)}).", ""]
 
     for r in results:
-        if r.status in ("ok", "skipped"):
+        if not r.failed:
             continue
         out.append(paint(f" ✘ {r.step.id} · {describe_exit(r.exit_code) if r.ran else 'not run'}", RED))
         if r.reason:
@@ -1114,27 +1126,112 @@ def choose_steps(steps: list[Step], selected: set[str], title: str, stdin_is_tty
 
 
 # ---------------------------------------------------------------------------
-# CLI
+# Run history
 # ---------------------------------------------------------------------------
 
+KEEP_RUNS = 10
+RUN_NAME = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})(?:-(\d+))?")
+OVERVIEW_FILE = "overview.txt"
+SUMMARY_FILE = "summary.txt"
+LAST_LINK = "last"
 
-def log_dir_path() -> Path:
+
+def runs_dir_path() -> Path:
     state = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
-    return Path(state) / "hausmeister" / "last-run"
+    return Path(state) / "hausmeister" / "runs"
 
 
-def prepare_log_dir(log_dir: Path) -> Path | None:
-    """Create the log folder and remove the logs of the last run. Only *.log
-    files, nothing else in the folder. Returns None if it cannot be used."""
+def list_runs(runs_dir: Path) -> list[Path]:
+    """The folders of the kept runs, newest first. Nothing else in runs_dir counts."""
     try:
-        log_dir.mkdir(parents=True, exist_ok=True)
-        for old in log_dir.glob("*.log"):
-            if old.is_file():
-                old.unlink()
+        found = [
+            (m, p)
+            for p in runs_dir.iterdir()
+            if (m := RUN_NAME.fullmatch(p.name)) and p.is_dir() and not p.is_symlink()
+        ]
+    except OSError:
+        return []
+    found.sort(key=lambda mp: (mp[0][1], int(mp[0][2] or 1)), reverse=True)
+    return [p for _, p in found]
+
+
+def new_run_dir(runs_dir: Path, now: datetime.datetime, keep: int = KEEP_RUNS) -> Path | None:
+    """Create the folder of this run, point runs/last to it, and remove the
+    oldest runs so that `keep` remain. Returns None if it cannot be used."""
+    name = f"{now:%Y-%m-%dT%H-%M-%S}"
+    try:
+        runs_dir.mkdir(parents=True, exist_ok=True)
+        for n in itertools.count(1):
+            run_dir = runs_dir / (name if n == 1 else f"{name}-{n}")
+            try:
+                run_dir.mkdir()
+                break
+            except FileExistsError:
+                pass
+        link = runs_dir / f".{LAST_LINK}.new"
+        link.unlink(missing_ok=True)
+        link.symlink_to(run_dir.name)
+        os.replace(link, runs_dir / LAST_LINK)
     except OSError as e:
-        warn(f"cannot use {log_dir}: {e.strerror}. Running without step logs.")
+        warn(f"cannot use {runs_dir}: {e.strerror}. Running without step logs.")
         return None
-    return log_dir
+    for old in list_runs(runs_dir)[keep:]:
+        shutil.rmtree(old, ignore_errors=True)
+    remove_last_run(runs_dir.parent / "last-run")
+    return run_dir
+
+
+def remove_last_run(folder: Path) -> None:
+    """Up to v0.4, hausmeister kept only the last run, in last-run/. Remove its
+    logs, and the folder when nothing else is in it."""
+    try:
+        for log in folder.glob("*.log"):
+            if log.is_file():
+                log.unlink()
+        folder.rmdir()
+    except OSError:
+        pass
+
+
+def summary_line(results: list[Result], started: datetime.datetime, ended: datetime.datetime, note: str) -> str:
+    """One line for hausmeister log --list."""
+    parts = [f"{started:%Y-%m-%d %H:%M}", format_duration((ended - started).total_seconds())]
+    failed = [r.step.id for r in results if r.failed]
+    counts = f"{len(results) - len(failed)} ok"
+    parts.append(counts + (f", {len(failed)} failed: {', '.join(failed)}" if failed else ""))
+    if any(r.reboot for r in results):
+        parts.append("reboot needed")
+    if note:
+        parts.append(note)
+    return " · ".join(parts)
+
+
+def show_log(runs_dir: Path, number: int, list_only: bool) -> int:
+    """hausmeister log: print the overview of run `number`, 1 is the last one."""
+    runs = list_runs(runs_dir)
+    if not runs:
+        print(f"No run yet in {short_path(runs_dir)}.")
+        return 1
+    if list_only:
+        for i, run in enumerate(runs, 1):
+            print(f" {i:>2}  {first_line(run / SUMMARY_FILE) or run.name}")
+        return 0
+    if not 1 <= number <= len(runs):
+        noun = "run is" if len(runs) == 1 else "runs are"
+        warn(f"there is no run {number}. {len(runs)} {noun} kept, see hausmeister log --list.")
+        return 2
+    run = runs[number - 1]
+    try:
+        print((run / OVERVIEW_FILE).read_text(errors="replace"), end="")
+    except OSError:
+        print(" No overview: the run stopped before it could write one.\n")
+    print(f" Logs: {short_path(run)}/")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
 
 
 def warn(message: str) -> None:
@@ -1177,21 +1274,43 @@ def update(
     os_release: Path = OS_RELEASE,
     ostree_booted: Path = OSTREE_BOOTED,
     out_fd: int = 1,
-    log_dir: Path | None = None,
+    runs_dir: Path | None = None,
     selection: dict[str, bool] | None = None,
     self_result: SelfUpdate | None = None,
     running_version: str = "",
 ) -> int:
-    """Run the selected steps that apply. With log_dir, the output of each step
-    also goes to <log_dir>/<step>.log, and the logs of the last run are removed."""
+    """Run the selected steps that apply. With runs_dir, the run gets its own
+    folder there: the output of each step goes to <step>.log, and the overview
+    to overview.txt. The overview is written before each step too, so that it
+    shows how far a run came that never ended, e.g. after a crash."""
     distro, steps, env = discover(steps_dirs, os_release, ostree_booted)
     write_all(out_fd, f"{' '.join(filter(None, ['hausmeister', running_version]))} · {distro.name}\n".encode())
 
     started = datetime.datetime.now()
     to_run, notes = steps_to_run(steps, selection)
-    if log_dir:
-        log_dir = prepare_log_dir(log_dir)
+    run_dir = new_run_dir(runs_dir, started) if runs_dir else None
+    first = []
+    if self_result:
+        self_step = Step(id="self", path=SCRIPT.parent, name="hausmeister")
+        reason = self_result.text if self_result.status == "FAILED" else ""
+        first.append(Result(self_step, self_result.status, 0, self_result.duration, reason, self_result.text))
 
+    def save(results: list[Result], stopped: bool, now: datetime.datetime, unfinished: str = "") -> None:
+        if not run_dir:
+            return
+        all_notes = notes + ([unfinished] if unfinished else [])
+        text = render_overview(distro, steps, results, started, now, stopped, False, all_notes, running_version)
+        try:
+            write_atomic(run_dir / OVERVIEW_FILE, text + "\n")
+            write_atomic(run_dir / SUMMARY_FILE, summary_line(results, started, now, unfinished and "not finished"))
+        except OSError:
+            pass  # e.g. a full disk. The run goes on.
+
+    def before_step(step: Step, results: list[Result]) -> None:
+        now = datetime.datetime.now()
+        save(first + results, False, now, f"Not finished: {step.id} started at {now:%H:%M:%S} and has not ended.")
+
+    save(first, False, started, "Not finished: no step has started.")
     keep_alive = None
     have_sudo = True
     if any(s.sudo for s in to_run):
@@ -1200,20 +1319,18 @@ def update(
             keep_alive = SudoKeepAlive()
             keep_alive.start()
     try:
-        results, stopped = run_steps(to_run, env, os_release, out_fd, have_sudo, log_dir)
+        results, stopped = run_steps(to_run, env, os_release, out_fd, have_sudo, run_dir, before_step)
     finally:
         if keep_alive:
             keep_alive.stop()
-    if self_result:
-        self_step = Step(id="self", path=SCRIPT.parent, name="hausmeister")
-        reason = self_result.text if self_result.status == "FAILED" else ""
-        results.insert(0, Result(self_step, self_result.status, 0, self_result.duration, reason, self_result.text))
+    results = first + results
     now = datetime.datetime.now()
+    save(results, stopped, now)
     overview = render_overview(
         distro, steps, results, started, now, stopped, use_colours(out_fd, env), notes, running_version
     )
     write_all(out_fd, ("\n" + overview + "\n").encode())
-    return 0 if all(r.status in ("ok", "skipped") for r in results) and not stopped else 1
+    return 1 if stopped or any(r.failed for r in results) else 0
 
 
 def initial_selection(steps: list[Step], selection: dict[str, bool] | None) -> set[str]:
@@ -1259,12 +1376,17 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command")
     update_parser = commands.add_parser("update", help="run all selected steps that apply, then show an overview")
     update_parser.add_argument("--config", action="store_true", help="choose the steps, save them and stop")
+    log_parser = commands.add_parser("log", help="show the overview of an earlier run")
+    log_parser.add_argument("run", nargs="?", type=int, default=1, help="1 is the last run (default), 2 the one before")
+    log_parser.add_argument("--list", action="store_true", help="show one line per kept run")
     argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(argv)
     if args.version:
         print(f"hausmeister {version()}")
         return 0
 
+    if args.command == "log":
+        return show_log(runs_dir_path(), args.run, args.list)
     if args.command != "update":
         parser.print_help()
         return 0
@@ -1305,7 +1427,7 @@ def main(argv: list[str] | None = None) -> int:
     if selection is not None or not os.isatty(0):
         code = update(
             [STEPS_DIR, user_steps_dir()],
-            log_dir=log_dir_path(),
+            runs_dir=runs_dir_path(),
             selection=selection,
             self_result=self_result,
             running_version=version(),
