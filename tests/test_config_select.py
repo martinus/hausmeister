@@ -208,7 +208,7 @@ class StepsToRunTest(unittest.TestCase):
             with mock.patch.dict(os.environ, FAKE_OS_RELEASE=str(os_release)):
                 selection = {s.id: s.id == "ok" for s in hm.load_steps([FIXTURE_STEPS])}
                 del selection["note"]
-                code = hm.update([FIXTURE_STEPS], os_release, Path(tmp) / "x", out.fileno(), selection=selection)
+                code = hm.update([FIXTURE_STEPS], os_release, Path(tmp) / "x", out.fileno(), selection=selection).code
             out.seek(0)
             text = out.read().decode()
         self.assertEqual(code, 0)

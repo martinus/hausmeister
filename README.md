@@ -28,6 +28,7 @@ What it does:
 * Updates your tools: Flatpak, Snap, rustup, cargo, pipx, uv, npm, Claude Code, gh extensions, ... See [Steps](#steps).
 * Asks for the sudo password one time, and keeps it alive during the run.
 * Runs inside tmux. Detach with `Ctrl-b d`, run `hausmeister update` again to see it.
+* Can reboot or power off when it is done, e.g. `hausmeister update --then reboot-if-needed`. While it runs, the machine does not go to sleep when idle.
 * A failed step does not stop the others. The overview at the end shows what failed, why, and where the log is.
 * Keeps the overview and the logs of the last 10 runs. After a reboot, `hausmeister log` shows what happened.
 * Updates itself to the newest release before each run.
@@ -50,6 +51,8 @@ The checkout of the newest tag is important. On a branch, hausmeister treats the
 ```bash
 hausmeister update            # update everything you selected
 hausmeister update --config   # choose the steps, save them, and stop
+hausmeister update --then reboot-if-needed   # reboot when done, only if a step needs it
+hausmeister update --then poweroff           # power off when done
 hausmeister log               # show the overview of the last run
 hausmeister log 2             # the run before it
 hausmeister log --list        # one line per kept run
@@ -59,6 +62,22 @@ hausmeister -v                # show the version
 On the first run, `hausmeister update` shows the list of steps before it starts. The steps that apply to your machine are selected. Space toggles a step, Enter saves. A step that comes later, e.g. with a new release, does not run until you select it with `hausmeister update --config`. The overview tells you about it.
 
 Run it as your normal user, not with sudo. The steps that need root use `sudo` themselves.
+
+### Reboot or power off when done
+
+With `--then`, you can start the update and leave:
+
+| `--then` | When the run is done |
+| --- | --- |
+| `reboot` | Reboot. |
+| `poweroff` | Power off. |
+| `reboot-if-needed` | Reboot only when a step needs it, e.g. after a new kernel or a new rpm-ostree image. |
+
+* Before it acts, it counts down 30 seconds. Press any key to cancel, then the menu comes.
+* It does nothing when a step failed or you stopped the run. Then the overview and the menu stay on the screen.
+* The overview of the run notes the reboot, so `hausmeister log` shows it afterwards.
+* It runs `sudo -n systemctl reboot` while the sudo password of the steps is still cached, else `systemctl --no-ask-password reboot`. It never waits for a password.
+* If a run is already in progress, `hausmeister update --then ...` only attaches to it, and the `--then` of that run stays as it was.
 
 ## Steps
 
@@ -146,7 +165,7 @@ rustup = true
 
 Each run has its own folder in `~/.local/state/hausmeister/runs/`, e.g. `runs/2026-11-29T04-19-26/`, with the output of each step in `<step>.log` and the overview in `overview.txt`. `runs/last` points to the newest run. hausmeister keeps the last 10 runs.
 
-hausmeister also writes the overview before each step. If the machine crashes during a run, `hausmeister log` shows which steps were done and which step was running.
+hausmeister also writes the overview before each step. If the machine crashes during a run, `hausmeister log` shows which steps were done and which step was running. A reboot or power off, from the menu or from `--then`, is noted in the overview.
 
 ## Updates and going back
 

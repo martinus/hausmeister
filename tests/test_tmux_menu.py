@@ -92,6 +92,11 @@ class StartTmuxTest(unittest.TestCase):
             ],
         )
 
+    def test_new_session_keeps_the_options(self):
+        with self.assertRaises(Exec):
+            hm.start_tmux(self.env, True, True, fake_exec(self.calls), ("update", "--then", "reboot"))
+        self.assertEqual(self.calls[0][1][-3:], ["update", "--then", "reboot"])
+
     def test_attach_to_running_session(self):
         os.environ["HAS_SESSION_RC"] = "0"
         with self.assertRaises(Exec):
@@ -141,14 +146,14 @@ class ConfigTest(unittest.TestCase):
 
 
 class EndMenuTest(unittest.TestCase):
-    def menu(self, keys, run_result=0):
+    def menu(self, keys, ok=True):
         keys = iter(keys)
         self.runs, self.execs = [], []
         out = self.enterContext(tempfile.TemporaryFile())
 
-        def run(command):
-            self.runs.append(command)
-            return run_result
+        def run(action):
+            self.runs.append(action)
+            return ok
 
         def exec_fn(file, argv):
             self.execs.append((file, argv))
@@ -166,7 +171,7 @@ class EndMenuTest(unittest.TestCase):
     def test_colours(self):
         keys = iter(["p", "q"])
         with tempfile.TemporaryFile() as out:
-            hm.end_menu(lambda: next(keys), lambda command: 1, None, "/bin/sh", out.fileno(), colours=True)
+            hm.end_menu(lambda: next(keys), lambda action: False, None, "/bin/sh", out.fileno(), colours=True)
             out.seek(0)
             text = out.read().decode()
         cap = "\x1b[1;7m"
@@ -180,11 +185,11 @@ class EndMenuTest(unittest.TestCase):
 
     def test_reboot(self):
         self.menu(["r"])
-        self.assertEqual(self.runs, [["systemctl", "reboot"]])
+        self.assertEqual(self.runs, ["reboot"])
 
     def test_power_off_that_fails(self):
-        out = self.menu(["p", "q"], run_result=1)
-        self.assertEqual(self.runs, [["systemctl", "poweroff"]])
+        out = self.menu(["p", "q"], ok=False)
+        self.assertEqual(self.runs, ["poweroff"])
         self.assertIn(" systemctl poweroff failed.\n", out)
 
     def test_shell(self):
@@ -210,7 +215,7 @@ class MainTest(unittest.TestCase):
         start_tmux = self.enterContext(mock.patch.object(hm, "start_tmux", return_value=""))
         self.enterContext(mock.patch.object(hm, "run_self_update", return_value=None))
         self.enterContext(mock.patch.object(hm, "version", return_value="v0.0.0"))
-        update = self.enterContext(mock.patch.object(hm, "update", return_value=1))
+        update = self.enterContext(mock.patch.object(hm, "update", return_value=hm.RunEnd(1, False)))
         end_menu = self.enterContext(mock.patch.object(hm, "end_menu"))
         self.select_and_save = self.enterContext(mock.patch.object(hm, "select_and_save", return_value={}))
         self.assertEqual(hm.main(["update"]), 1)
@@ -220,7 +225,8 @@ class MainTest(unittest.TestCase):
 
     def test_tmux_false_in_config(self):
         start_tmux, _ = self.run_main("[general]\ntmux = false\n", stdin_is_tty=False)
-        env, use_tmux, stdin_is_tty, exec_fn = start_tmux.call_args.args
+        env, use_tmux, stdin_is_tty, exec_fn, argv = start_tmux.call_args.args
+        self.assertEqual(argv, ("update",))
         self.assertEqual((use_tmux, stdin_is_tty, exec_fn), (False, False, os.execv))
 
     def test_menu_only_on_a_terminal(self):

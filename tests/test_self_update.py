@@ -252,7 +252,9 @@ class OverviewSelfTest(unittest.TestCase):
     def run_update(self, self_result):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as out:
             os_release = write(Path(tmp) / "os-release", "ID=fedora\nVERSION_ID=44\n")
-            code = hm.update([Path(tmp) / "none"], os_release, Path(tmp) / "x", out.fileno(), self_result=self_result)
+            code = hm.update(
+                [Path(tmp) / "none"], os_release, Path(tmp) / "x", out.fileno(), self_result=self_result
+            ).code
             out.seek(0)
             return code, out.read().decode()
 
