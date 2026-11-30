@@ -3,14 +3,25 @@ set -uo pipefail
 # dnf upgrade stays in the current release.
 $SUDO dnf upgrade --refresh -y || exit 1
 
-# needs-restarting exits with 1 when a reboot is needed. dnf4 needs
-# dnf-plugins-core for it, so first check that the command exists.
-# It loads the repositories. As root it uses the cache that the upgrade just
-# refreshed. As your user, dnf5 has its own cache in ~/.cache/libdnf5 and
-# downloads the metadata of all repositories again, for half a minute.
-if dnf needs-restarting --help >/dev/null 2>&1; then
-    echo "Checking if a reboot is needed: dnf needs-restarting -r"
-    $SUDO dnf needs-restarting -r >/dev/null 2>&1
-    [ $? -eq 1 ] && touch "$HAUSMEISTER_REBOOT"
+# A reboot is needed when a core package was installed after the boot. That
+# is what dnf needs-restarting -r looks at, with the list of libdnf5. rpm
+# answers it in a moment: dnf5 needs-restarting also loads the file lists of
+# all repositories, which dnf upgrade does not, so it downloads them each
+# time the metadata changes, tens of MB. It also reads the reboot hints of
+# advisories, which this check leaves out.
+echo "Checking if a reboot is needed: core packages installed after the boot"
+core=(kernel kernel-core kernel-rt kernel-smp kernel-xen linux-firmware microcode_ctl
+    glibc systemd udev dbus dbus-broker dbus-daemon gnutls openssl-libs)
+# More names, one per line, as dnf5 reads them.
+for file in /etc/dnf/suggest-reboot.d/*.conf /usr/share/dnf5/suggest-reboot.d/*.conf; do
+    [ -f "$file" ] || continue
+    while read -r name _; do
+        [[ -n $name && $name != \#* ]] && core+=("$name")
+    done <"$file"
+done
+boot=$(awk '$1 == "btime" { print $2 }' /proc/stat)
+newest=$(rpm -q --qf '%{INSTALLTIME}\n' "${core[@]}" 2>/dev/null | grep -E '^[0-9]+$' | sort -n | tail -n 1)
+if [[ -n $boot && -n $newest && $newest -gt $boot ]]; then
+    touch "$HAUSMEISTER_REBOOT"
 fi
 exit 0
