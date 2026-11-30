@@ -1,10 +1,14 @@
 """The step check from PLAN.md, for all built-in step folders."""
 
+import os
 import re
+import subprocess
+import tempfile
 import tomllib
 import unittest
+from pathlib import Path
 
-from support import ROOT, load
+from support import ROOT, load, write
 
 hm = load()
 
@@ -52,6 +56,32 @@ class BuiltinStepsTest(unittest.TestCase):
                     text = path.read_text()
                     for word in FORBIDDEN:
                         self.assertNotIn(word, text)
+
+
+class DnfRebootTest(unittest.TestCase):
+    """dnf/update with a fake dnf and rpm: a reboot is needed when a core
+    package was installed after the boot."""
+
+    def run_step(self, rpm_output):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        bin_dir = tmp / "bin"
+        write(bin_dir / "dnf", f'#!/bin/sh\necho "dnf $*" >> {tmp / "calls"}\n', executable=True)
+        write(bin_dir / "rpm", f"#!/bin/sh\nprintf '{rpm_output}'\n", executable=True)
+        reboot = tmp / "reboot"
+        env = dict(os.environ, PATH=f"{bin_dir}:/usr/bin:/bin", SUDO="", HAUSMEISTER_REBOOT=str(reboot))
+        result = subprocess.run([STEPS / "dnf" / "update"], env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((tmp / "calls").read_text(), "dnf upgrade --refresh -y\n")  # no needs-restarting
+        return reboot.exists()
+
+    def test_installed_after_the_boot(self):
+        self.assertTrue(self.run_step("package udev is not installed\\n1\\n4102444800\\n"))  # the year 2100
+
+    def test_all_older_than_the_boot(self):
+        self.assertFalse(self.run_step("1\\npackage udev is not installed\\n2\\n"))
+
+    def test_nothing_installed(self):
+        self.assertFalse(self.run_step(""))
 
 
 if __name__ == "__main__":

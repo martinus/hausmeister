@@ -87,7 +87,7 @@ The core shows a warning for an unknown key, so that a typo does not stay hidden
 - Its stdout and stderr are a pseudo-terminal, so progress bars work. stdin is the terminal of hausmeister, so prompts work.
 - On failure, it can write one line with the reason to the file `$HAUSMEISTER_REASON`. The overview shows it.
 - It can write one line to the file `$HAUSMEISTER_NOTE`, also on success. The overview shows it next to the step, for example "Firmware updates available. Run: fwupdmgr update".
-- If the update needs a reboot, it creates the file `$HAUSMEISTER_REBOOT`. The overview then shows "Reboot needed". Example: `dnf/update` runs `dnf needs-restarting -r` at the end. `apt/update` checks for `/var/run/reboot-required`.
+- If the update needs a reboot, it creates the file `$HAUSMEISTER_REBOOT`. The overview then shows "Reboot needed". Example: `dnf/update` asks `rpm` at the end if a core package, like the kernel, glibc or systemd, was installed after the boot. That is the list of `dnf needs-restarting -r`, which dnf5 runs only after it loaded the file lists of all repositories, tens of MB. `apt/update` checks for `/var/run/reboot-required`.
 - It handles its own special cases. Example: `fwupdmgr` returns 2 when there is nothing to do, so `fwupd/update` turns 2 into 0.
 
 ### Environment for check and update
