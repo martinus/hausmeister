@@ -25,7 +25,7 @@ from hausmeister.system import BUILTIN_STEPS  # noqa: E402
 
 DISTRO = Distro("fedora", "44", "Fedora Linux 44")
 FIXTURE_STEPS = Path(__file__).resolve().parent / "fixtures" / "steps"
-TOOLS = "03_tools"  # the phase folder of the test steps
+TOOLS = "04_tools"  # the phase folder of the test steps
 
 FEDORA_44 = 'NAME="Fedora Linux"\nVERSION="44 (Workstation Edition)"\nID=fedora\nVERSION_ID=44\n'
 

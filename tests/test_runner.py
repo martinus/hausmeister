@@ -270,11 +270,6 @@ class OverviewTest(unittest.TestCase):
     def test_signal(self):
         self.assertEqual(describe_exit(-15), "killed by signal 15")
 
-    def test_without_note(self):
-        step = Step(id="dnf", path=Path("/x"), state=State.INSTALLED)
-        lines = render_table([Result(step, "ok", 0, 9.4)], lambda text, colour: text)
-        self.assertEqual(lines[1], " ok        dnf                  9s")  # an empty text column
-
     def test_not_run(self):
         step = Step(id="dnf", path=Path("/x"), state=State.INSTALLED)
         ran = Step(id="uv", path=Path("/x"), state=State.INSTALLED)

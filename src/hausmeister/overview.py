@@ -11,7 +11,7 @@ import dataclasses
 import datetime
 import enum
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 
 from hausmeister.distro import Distro
 from hausmeister.runner import Result, describe_exit
@@ -76,7 +76,7 @@ def render_overview(
     ended: datetime.datetime,
     stopped: Stop | None,
     colours: bool = False,
-    extra_notes: Sequence[str] = (),
+    note: str = "",
 ) -> str:
 
     def paint(text: str, colour: str) -> str:
@@ -102,7 +102,7 @@ def render_overview(
         groups.append(f"Broken: {', '.join(broken)}.")
     if groups:
         out += [" " + " ".join(groups), ""]
-    for note in extra_notes:
+    if note:
         out += [f" {note}", ""]
 
     reboot = [r.step.id for r in results if r.reboot]
@@ -131,7 +131,7 @@ def render_table(results: list[Result], paint: Paint) -> list[str]:
     time_width = max(len("time"), len(total_time), *map(len, times))
 
     def row(status: str, step_id: str, text: str, time_text: str) -> str:
-        return f" {status}{step_id:<{id_width}}{text:<{text_width}}{time_text:>{time_width}}".rstrip()
+        return f" {status}{step_id:<{id_width}}{text:<{text_width}}{time_text:>{time_width}}"
 
     lines = [paint(row(" " * 10, "", "", "time"), DIM)]
     for r, time_text in zip(results, times, strict=True):

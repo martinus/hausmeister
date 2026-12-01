@@ -81,14 +81,9 @@ class Step(About):
         return self.path / CONDITION
 
     @property
-    def phase_folder(self) -> str:
-        """02_system. The names of the phase folders give the run order."""
-        return self.path.parent.name
-
-    @property
     def phase(self) -> str:
         """system, from the phase folder 02_system."""
-        return self.phase_folder.partition("_")[2]
+        return self.path.parent.name.partition("_")[2]
 
 
 def load_step(path: Path) -> Step:
@@ -139,12 +134,6 @@ def folders(path: Path) -> list[Path]:
         return sorted(p for p in path.iterdir() if p.is_dir() and not p.name.startswith("."))
     except OSError:
         return []
-
-
-def by_phase(steps: list[Step]) -> list[tuple[str, list[Step]]]:
-    """The phases in run order, each with its steps in the order of steps."""
-    phase_folders = sorted({s.phase_folder for s in steps})
-    return [(f.partition("_")[2], [s for s in steps if s.phase_folder == f]) for f in phase_folders]
 
 
 def parse_needs(needs: str) -> list[list[str]]:

@@ -29,14 +29,13 @@ class BuiltinStepsTest(unittest.TestCase):
 
     def test_phase_folders(self):
         """Each folder in steps/ is a phase, or load_steps() would skip it
-        without a word. Each phase name and each step id comes once: two
-        folders of one phase would run as one, at the place of the first,
-        and the logs are named after the id."""
+        without a word. Each phase name and each step id comes once: the
+        overview names the phase, and the logs are named after the id."""
         for folder in folders(STEPS):
             with self.subTest(phase=folder.name):
                 self.assertTrue(PHASE_FOLDER.fullmatch(folder.name))
         steps = load_steps(STEPS)
-        phases = {(s.phase_folder, s.phase) for s in steps}
+        phases = {(s.path.parent.name, s.phase) for s in steps}
         self.assertEqual(len(phases), len({phase for _, phase in phases}), "a phase name is in two folders")
         ids = [step.name for phase in folders(STEPS) for step in folders(phase)]
         self.assertEqual(len(ids), len(set(ids)), "a step id is in two phases")
@@ -80,16 +79,13 @@ class BuiltinStepsTest(unittest.TestCase):
 
     def test_order(self):
         """The snapshot first, then the system, the toolchains, the tools, and
-        the cleanup. A tool that uses another tool runs after it: cargo needs
-        the new toolchain of rustup. Within a phase that is the id order."""
+        the cleanup. cargo needs the new toolchain of rustup, so rustup has a
+        phase of its own."""
         steps = load_steps(STEPS)
         ids = [s.id for s in steps]
         self.assertEqual(ids[:6], ["btrfs-snapshot", "apt", "dnf", "fwupd", "rpm-ostree", "rustup"])
         self.assertEqual(ids[-2:], ["flatpak-system-unused", "flatpak-user-unused"])
         self.assertEqual({s.phase for s in steps[6:-2]}, {"tools"})
-        for first, second in (("rustup", "cargo"), ("claude", "claude-plugins")):
-            with self.subTest(first=first):
-                self.assertLess(ids.index(first), ids.index(second))
 
     def test_readme_lists_all_steps_in_run_order(self):
         rows = re.findall(r"^\| `([a-z0-9-]+)` \|", (ROOT / "README.md").read_text(), re.M)

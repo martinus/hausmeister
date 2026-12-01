@@ -16,7 +16,7 @@ import argparse
 import os
 import sys
 
-from hausmeister.config import Config, config_path, load_config
+from hausmeister.config import config_path, load_config
 from hausmeister.explain import render_steps
 from hausmeister.history import run_lock_path, runs_dir_path, show_log
 from hausmeister.power import THEN_CHOICES, RunEnd, end_menu, power, run_then, systemctl, systemctl_unattended
@@ -88,19 +88,13 @@ def refuse_root() -> bool:
     return False
 
 
-def read_config() -> Config:
-    """config.toml and what it says. Each problem is a warning."""
-    config = load_config(config_path())
-    for message in config.warnings:
-        warn(message)
-    return config
-
-
 def update_command(args: argparse.Namespace, argv: list[str]) -> int:
     if refuse_root():
         return 2
 
-    config = read_config()
+    config = load_config(config_path())
+    for message in config.warnings:
+        warn(message)
     interactive = os.isatty(0)
     # One run at a time. The lock is not inherited by exec: the restarted
     # process, and the one in tmux, take it again.

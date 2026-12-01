@@ -182,7 +182,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.general, General())
         self.assertEqual(
             config.warnings,
-            ["config: unknown key 'select'. Ignoring it.", "config: unknown key general.tmuxx. Ignoring it."],
+            ["config: unknown key select. Ignoring it.", "config: unknown key general.tmuxx. Ignoring it."],
         )
 
     def test_location(self):

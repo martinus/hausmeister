@@ -86,7 +86,7 @@ class RunRecord:
         part in the summary."""
         if not self.folder:
             return
-        text = render_overview(self.info, results, now, stopped, extra_notes=[line] if line else [])
+        text = render_overview(self.info, results, now, stopped, note=line)
         try:
             write_atomic(self.folder / OVERVIEW_FILE, text + "\n")
             write_atomic(self.folder / SUMMARY_FILE, summary_line(results, self.info.started, now, short) + "\n")

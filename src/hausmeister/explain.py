@@ -5,7 +5,9 @@ update.py uses it too. Pure text, like overview.py.
 A new reason why a step does not run goes into skip_reason().
 """
 
-from hausmeister.steps import State, Step, by_phase
+import itertools
+
+from hausmeister.steps import State, Step
 from hausmeister.term import BOLD, DIM, GREEN, RED, paint
 
 
@@ -21,7 +23,8 @@ def skip_reason(step: Step) -> str:
 
 
 def render_steps(steps: list[Step], distro_name: str, colours: bool) -> str:
-    """All steps by phase, in run order. A step that runs has its number in
+    """All steps by phase, in run order, as load_steps() gives them. A step
+    that runs has its number in
     the run, the others say why they don't run: red when the step is broken,
     dim when it is not for this machine."""
     reasons = {s.id: skip_reason(s) for s in steps}
@@ -31,7 +34,7 @@ def render_steps(steps: list[Step], distro_name: str, colours: bool) -> str:
     text_width = min(44, max([4, *map(len, reasons.values())])) + 2  # where "sudo" lines up
     heading = f"{paint('Run order', BOLD, colours)} on {distro_name}: {len(running)} of {len(steps)} steps run."
     out = [f" {heading}", ""]
-    for phase, in_phase in by_phase(steps):
+    for phase, in_phase in itertools.groupby(steps, lambda s: s.phase):  # steps are in run order
         out.append(f" {paint(phase, BOLD, colours)}")
         for step in in_phase:
             if reason := reasons[step.id]:

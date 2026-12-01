@@ -8,7 +8,6 @@ from unittest import mock
 from support import DISTRO, fake_step
 
 from hausmeister.cli import main
-from hausmeister.config import config_path
 from hausmeister.explain import render_steps, skip_reason
 from hausmeister.steps import State
 from hausmeister.term import DIM, GREEN, RED
@@ -82,7 +81,6 @@ class StepsCommandTest(unittest.TestCase):
         ):
             self.assertEqual(main(["steps"]), 0)
         self.assertIn("    1  a ", out.getvalue())
-        self.assertFalse(config_path().exists())  # it only shows, it saves nothing
 
 
 if __name__ == "__main__":

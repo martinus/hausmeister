@@ -55,17 +55,15 @@ def write_all(fd: int, data: bytes | str) -> None:
         pass
 
 
-def write_atomic(path: Path, text: str, mode: int = 0o644) -> None:
+def write_atomic(path: Path, text: str) -> None:
     """Write a temporary file, then os.replace: a crash cannot leave a
-    half-written file, and a reader sees the old or the new text. A symlink,
-    e.g. into a dotfiles repository, stays: the file it points to changes."""
-    path = path.resolve()
+    half-written file, and a reader sees the old or the new text."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
         with os.fdopen(fd, "w") as f:
             f.write(text)
-        os.chmod(tmp, mode)
+        os.chmod(tmp, 0o644)  # mkstemp makes it 0o600
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
