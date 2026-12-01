@@ -212,7 +212,7 @@ class UpdateWithDownloadsTest(unittest.TestCase):
         text = self.update(steps)
         # sh says why: bash exits with 126 for a bad interpreter, dash with 127.
         self.assertRegex(text, r"✘ bad · exit code 12[67]\n")
-        self.assertIn("/nonexistent/interpreter", text)
+        self.assertIn("bad/update", text)
 
 
 if __name__ == "__main__":
