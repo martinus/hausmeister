@@ -234,7 +234,8 @@ not start an update.
   `preselect = true`. Without a terminal, those run, and nothing is saved.
 - A step that is not in `[select]` is new, from a new release. It does not run until you
   select it: an update never starts something you did not choose.
-- Without curses or a terminal, a numbered list takes its place.
+- Without a terminal, or when curses cannot start, it says so: then you edit `[select]` by hand. Up to v0.6.0 a
+  numbered text list took its place.
 
 The config is yours, with your comments. `--select` rewrites only the text of the `[select]` table, from its header
 to the next table, and only if the new file reads back with the same selection. All other lines stay byte for byte.
@@ -253,6 +254,7 @@ stays a symlink.
 | Self-update from tags or from `main`? | Tags | A broken commit on `main` cannot break all your machines. |
 | Own steps? | No. Up to v0.5.1 a folder in `~/.config/hausmeister/steps/<id>/` added a step or replaced a built-in one. Now all steps are in the clone. A new step is a pull request. | Not needed, and it cost code: a second place to load from, the rule for replacing, and the keys of old steps kept alive with warnings. The steps in the clone always match the core of the same release. |
 | Checks for bad step folders? | Only what keeps a run going: a broken step shows red and does not run. No `contract` version, a cycle in `after` breaks the rest of its phase. `test_builtin_steps` finds the rest before a release. | All steps are in the clone, so a mistake in a step folder comes from a commit here, and the tests are the place to find it. |
+| A text list when curses cannot start? | No. Up to v0.6.0 a numbered list took its place. Now hausmeister says to edit `[select]` by hand. | curses comes with Python on Fedora and Ubuntu, so the list only failed with an unknown `TERM` or without a terminal. `[select]` is a short TOML table you can edit. |
 | After `hausmeister steps --select`, start the update? | No. Save and stop. | You run `hausmeister update` when you want it. |
 | How to choose the steps? | `hausmeister steps --select`. Up to v0.3.0 it was `update --config`. | It does not update anything. `hausmeister steps` shows the same list, by phase and in run order, to read; `--select` adds the checkboxes. Both name the file of the selection. |
 | Options? | Only `--then` and `--select`. Everything else is in the config. No dry run. | `hausmeister steps` shows what would run. The tests cover the core, and you can run each step by hand. |

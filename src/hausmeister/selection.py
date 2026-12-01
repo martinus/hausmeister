@@ -1,16 +1,13 @@
 """The selection UI of `hausmeister steps --select`: the steps by phase, in run order,
-like `hausmeister steps`, with a checkbox each. A list in curses, and a
-numbered text list when curses cannot start. The logic is in Selection,
-without curses, so that the tests can use it. A new key goes into Selection
-first, then into the curses loop and the text fallback."""
+like `hausmeister steps`, with a checkbox each, in curses. Without it, you
+edit [select] in config.toml by hand. The logic is in Selection, without
+curses, so that the tests can use it. A new key goes into Selection first,
+then into the curses loop."""
 
 import curses
 import dataclasses
 import enum
 import os
-import sys
-from collections.abc import Callable
-from typing import TextIO
 
 from hausmeister.explain import gap, skip_reason, tags, widths
 from hausmeister.steps import State, Step, by_phase
@@ -166,49 +163,17 @@ def curses_select(selection: Selection, title: str) -> bool:
     return curses.wrapper(ui)
 
 
-def text_select(selection: Selection, title: str, read_line: Callable[[], str], out: TextIO) -> bool:
-    """The numbered list, when curses cannot start or stdin is no terminal."""
-    while True:
-        print(f" {title}\n", file=out)
-        for row in selection.rows():
-            if row.look == Look.PHASE:
-                print(f" {row.text}", file=out)
-            elif row.text:
-                number = "" if row.index is None else row.index + 1
-                print(f"  {number:>3}  {row.text.strip()}", file=out)
-            else:
-                print(file=out)
-        print("\n Numbers to toggle (e.g. 1 3), a all, n none, empty line saves, q cancels.", file=out)
-        try:
-            answer = read_line().strip()
-        except (EOFError, KeyboardInterrupt):
-            return False
-        if not answer:
-            return True
-        if answer == "q":
-            return False
-        if answer == "a":
-            selection.select_all()
-            continue
-        if answer == "n":
-            selection.select_none()
-            continue
-        for word in answer.replace(",", " ").split():
-            if word.isdigit() and 1 <= int(word) <= len(selection.steps):
-                selection.toggle(int(word) - 1)
-            else:
-                print(f" Not a step number: {word}", file=out)
+class CannotShow(Exception):
+    """The list cannot show: no terminal, or curses cannot start."""
 
 
 def choose_steps(steps: list[Step], selected: set[str], title: str, stdin_is_tty: bool) -> dict[str, bool] | None:
-    """Show the UI. Returns the selection of all steps, or None if cancelled."""
+    """Show the list. Returns the selection of all steps, or None if cancelled."""
+    if not stdin_is_tty:
+        raise CannotShow("stdin is not a terminal")
     selection = Selection(steps, selected)
-    saved = None
-    if stdin_is_tty:
-        try:
-            saved = curses_select(selection, title)
-        except curses.error:
-            pass  # e.g. TERM is unknown. Use the text list.
-    if saved is None:
-        saved = text_select(selection, title, input, sys.stdout)
+    try:
+        saved = curses_select(selection, title)
+    except curses.error as e:  # e.g. TERM is unknown
+        raise CannotShow(f"curses cannot start: {e}") from e
     return selection.result() if saved else None
