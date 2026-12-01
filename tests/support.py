@@ -1,27 +1,35 @@
-"""Loads hausmeister.py as a module, as PLAN.md describes."""
+"""Shared helpers of the tests. Import it before hausmeister: it puts src/ on
+sys.path, as hausmeister.py does."""
 
-import importlib.util
+import atexit
 import os
+import shutil
 import stat
 import sys
+import tempfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+# Never move the test process into a systemd scope with the real sudo, e.g.
+# when the sudo password is still cached. For all tests: DownloadsTest uses fakes.
+mock.patch("hausmeister.update.start_downloads", lambda: None).start()
+
+# No test may touch the real config, logs or lock in your home folder. Tests
+# that need these folders set their own.
+_XDG = tempfile.mkdtemp(prefix="hausmeister-tests-")
+atexit.register(shutil.rmtree, _XDG, ignore_errors=True)
+os.environ["XDG_CONFIG_HOME"] = os.path.join(_XDG, "config")
+os.environ["XDG_STATE_HOME"] = os.path.join(_XDG, "state")
+
+from hausmeister.distro import Distro  # noqa: E402
+
+DISTRO = Distro("fedora", "44", "Fedora Linux 44")
 FIXTURE_STEPS = Path(__file__).resolve().parent / "fixtures" / "steps"
 
 FEDORA_44 = 'NAME="Fedora Linux"\nVERSION="44 (Workstation Edition)"\nID=fedora\nVERSION_ID=44\n'
-
-
-def load():
-    if "hausmeister" not in sys.modules:
-        spec = importlib.util.spec_from_file_location("hausmeister", ROOT / "hausmeister.py")
-        module = importlib.util.module_from_spec(spec)
-        sys.modules["hausmeister"] = module
-        spec.loader.exec_module(module)
-        # Never move the test process into a systemd scope with the real sudo,
-        # e.g. when the sudo password is still cached. DownloadsTest uses fakes.
-        module.start_downloads = lambda: None
-    return sys.modules["hausmeister"]
 
 
 def write(path: Path, text: str, executable: bool = False) -> Path:
@@ -33,7 +41,11 @@ def write(path: Path, text: str, executable: bool = False) -> Path:
 
 
 def make_step(
-    root: Path, step_id: str, info: str = 'name = "Test"\n', update: str | None = "exit 0\n", check: str | None = None
+    root: Path,
+    step_id: str,
+    info: str | None = 'name = "Test"\n',
+    update: str | None = "exit 0\n",
+    check: str | None = None,
 ) -> Path:
     folder = root / step_id
     folder.mkdir(parents=True)

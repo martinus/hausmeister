@@ -1,6 +1,6 @@
 # hausmeister
 
-`hausmeister update` updates the system packages and your tools with one command. It works like [topgrade](https://github.com/topgrade-rs/topgrade), but the core is a single Python file without dependencies, and each update step is a small folder with a script that you can read in a minute.
+`hausmeister update` updates the system packages and your tools with one command. It works like [topgrade](https://github.com/topgrade-rs/topgrade), but the core is plain Python without dependencies, and each update step is a small folder with a script that you can read in a minute.
 
 ```text
  hausmeister v0.4.0 · Fedora Linux 44 · 04:19 to 04:23
@@ -196,10 +196,11 @@ and set `self_update = false` in the config.
 
 ```bash
 python3 -m unittest discover -s tests
+ruff check . && ruff format --check . && mypy
 shellcheck steps/*/check steps/*/update
 ```
 
-The tests run sample steps from `tests/fixtures/`, never a real package manager. [PLAN.md](PLAN.md) describes the design and the decisions.
+The tests run sample steps from `tests/fixtures/`, never a real package manager. [CLAUDE.md](CLAUDE.md) is the map of the code: which module does what, where new code goes, and the rules that `tests/test_architecture.py` checks. [PLAN.md](PLAN.md) describes the design and the decisions.
 
 ## License
 

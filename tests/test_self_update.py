@@ -10,9 +10,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import ROOT, load, write
+from support import ROOT, write
 
-hm = load()
+from hausmeister.cli import main, run_self_update
+from hausmeister.selfupdate import RestartFailed, SelfUpdate, self_update, version
+from hausmeister.system import SCRIPT
+from hausmeister.tmux import start_tmux
+from hausmeister.update import run_update
 
 GIT_ENV = {
     "GIT_CONFIG_GLOBAL": "/dev/null",
@@ -44,18 +48,19 @@ class GitTestCase(unittest.TestCase):
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("HAUSMEISTER_", "GIT_"))}
         self.enterContext(mock.patch.dict(os.environ, clean | GIT_ENV, clear=True))
 
-    def make_origin(self, versions, core=None):
-        """A bare repository with one tag per version. core(version) gives the
-        text of hausmeister.py, the step prints the version."""
+    def make_origin(self, versions, tree=None):
+        """A bare repository with one tag per version. tree(version) gives the
+        files of the core, {path: text}, the step prints the version."""
         work = self.tmp / "work"
         git(self.tmp, "init", "-q", "-b", "main", str(work))
-        for version in versions:
-            write(work / "hausmeister.py", core(version) if core else f"# {version}\n")
+        for release in versions:
+            for name, text in (tree(release) if tree else {"hausmeister.py": f"# {release}\n"}).items():
+                write(work / name, text)
             write(work / "steps" / "marker" / "info.toml", 'name = "Marker"\n')
-            write(work / "steps" / "marker" / "update", f'#!/bin/sh\necho "step {version}"\n', executable=True)
+            write(work / "steps" / "marker" / "update", f'#!/bin/sh\necho "step {release}"\n', executable=True)
             git(work, "add", "-A")
-            git(work, "commit", "-q", "-m", version)
-            git(work, "tag", version)
+            git(work, "commit", "-q", "-m", release)
+            git(work, "tag", release)
         origin = self.tmp / "origin.git"
         git(self.tmp, "clone", "-q", "--bare", str(work), str(origin))
         return origin
@@ -74,7 +79,7 @@ class GitTestCase(unittest.TestCase):
             self.calls.append((file, argv))
             raise Exec
 
-        return hm.self_update(clone / "hausmeister.py", ["update"], exec_fn)
+        return self_update(clone / "hausmeister.py", ["update"], exec_fn)
 
 
 class SelfUpdateTest(GitTestCase):
@@ -88,7 +93,7 @@ class SelfUpdateTest(GitTestCase):
         self.assertIn("step v0.2.0", (clone / "steps" / "marker" / "update").read_text())
         self.assertEqual(self.calls, [(sys.executable, [sys.executable, str(script), "update"])])
         self.assertEqual(os.environ["HAUSMEISTER_UPDATED"], "1")
-        result = hm.SelfUpdate.decode(os.environ["HAUSMEISTER_SELF"])
+        result = SelfUpdate.decode(os.environ["HAUSMEISTER_SELF"])
         self.assertEqual((result.status, result.text), ("ok", "v0.1.0 → v0.2.0"))
 
     def test_version_order(self):
@@ -135,6 +140,16 @@ class SelfUpdateTest(GitTestCase):
         self.assertEqual((result.status, result.text), ("skipped", "v0.1.0, git fetch failed (no network?)"))
         self.assertEqual(describe(clone), "v0.1.0")
 
+    def test_exec_that_fails(self):
+        clone = self.make_clone(self.make_origin(["v0.1.0", "v0.2.0"]), "v0.1.0")
+
+        def exec_fn(file, argv):
+            raise PermissionError("not allowed")
+
+        # The old core must not go on with the steps of the new release.
+        with self.assertRaisesRegex(RestartFailed, "could not restart after the update to v0.2.0: not allowed"):
+            self_update(clone / "hausmeister.py", ["update"], exec_fn)
+
     def test_not_a_git_clone(self):
         folder = self.tmp / "plain"
         write(folder / "hausmeister.py", "")
@@ -144,18 +159,23 @@ class SelfUpdateTest(GitTestCase):
 
 
 class RestartEndToEndTest(GitTestCase):
-    """A real hausmeister.py at v0.1.0 updates itself to v0.2.0 with the real
+    """A real hausmeister at v0.1.0 updates itself to v0.2.0 with the real
     os.execv and finishes the run with the new code and the new step."""
 
     def test_run_finishes_with_new_code_and_new_step(self):
-        source = (ROOT / "hausmeister.py").read_text()
+        core = {str(p.relative_to(ROOT)): p.read_text() for p in (ROOT / "src").rglob("*.py")}
+        core["hausmeister.py"] = (ROOT / "hausmeister.py").read_text()
+        core[".gitignore"] = (ROOT / ".gitignore").read_text()  # __pycache__/ is no local change
+        module = "src/hausmeister/update.py"
         note = "No selection saved, so the default steps ran."
-        self.assertEqual(source.count(note), 1)
+        self.assertEqual(core[module].count(note), 1)
 
-        def core(version):
-            return source.replace(note, f"No selection saved, so the default steps ran ({version} code).")
+        def tree(release):
+            return core | {
+                module: core[module].replace(note, f"No selection saved, so the default steps ran ({release} code).")
+            }
 
-        clone = self.make_clone(self.make_origin(["v0.1.0", "v0.2.0"], core), "v0.1.0")
+        clone = self.make_clone(self.make_origin(["v0.1.0", "v0.2.0"], tree), "v0.1.0")
         env = dict(os.environ, XDG_CONFIG_HOME=str(self.tmp / "config"), XDG_STATE_HOME=str(self.tmp / "state"))
         write(self.tmp / "config" / "hausmeister" / "config.toml", "[general]\ntmux = false\n")
         proc = subprocess.run(
@@ -179,29 +199,29 @@ class RestartEndToEndTest(GitTestCase):
 class VersionTest(GitTestCase):
     def test_versions(self):
         clone = self.make_clone(self.make_origin(["v0.1.0", "v0.2.0"]), "v0.1.0")
-        self.assertEqual(hm.version(clone), "v0.1.0")
+        self.assertEqual(version(clone), "v0.1.0")
         git(clone, "checkout", "-q", "main")
         git(clone, "commit", "-q", "--allow-empty", "-m", "after the release")
-        self.assertRegex(hm.version(clone), r"^v0\.2\.0-1-g[0-9a-f]+$")
+        self.assertRegex(version(clone), r"^v0\.2\.0-1-g[0-9a-f]+$")
         write(clone / "hausmeister.py", "# changed\n")
-        self.assertRegex(hm.version(clone), r"^v0\.2\.0-1-g[0-9a-f]+-dirty$")
+        self.assertRegex(version(clone), r"^v0\.2\.0-1-g[0-9a-f]+-dirty$")
 
     def test_no_git_clone(self):
-        self.assertEqual(hm.version(self.tmp), "unknown")
+        self.assertEqual(version(self.tmp), "unknown")
 
     def test_main(self):
         for flag in ("-v", "--version"):
             with (
-                mock.patch.object(hm, "version", return_value="v9.9.9"),
+                mock.patch("hausmeister.cli.version", return_value="v9.9.9"),
                 mock.patch("sys.stdout", new=io.StringIO()) as out,
             ):
-                self.assertEqual(hm.main([flag]), 0)
+                self.assertEqual(main([flag]), 0)
             self.assertEqual(out.getvalue(), "hausmeister v9.9.9\n")
 
     def test_run_shows_the_version(self):
         with tempfile.TemporaryFile() as out:
             os_release = write(self.tmp / "os-release", 'NAME="Fedora Linux"\nID=fedora\nVERSION_ID=44\n')
-            hm.update([self.tmp / "none"], os_release, self.tmp / "x", out.fileno(), running_version="v0.1.0")
+            run_update([self.tmp / "none"], os_release, self.tmp / "x", out.fileno(), running_version="v0.1.0")
             out.seek(0)
             text = out.read().decode()
         self.assertTrue(text.startswith("hausmeister v0.1.0 · Fedora Linux 44\n"), text)
@@ -210,12 +230,12 @@ class VersionTest(GitTestCase):
 
 class EncodeTest(unittest.TestCase):
     def test_round_trip(self):
-        result = hm.SelfUpdate("ok", "v0.1.0 → v0.2.0", 1.25)
-        self.assertEqual(hm.SelfUpdate.decode(result.encode()), result)
+        result = SelfUpdate("ok", "v0.1.0 → v0.2.0", 1.25)
+        self.assertEqual(SelfUpdate.decode(result.encode()), result)
 
     def test_invalid(self):
         for value in ("", "ok", "maybe\tx\t1", "ok\tx\tnot a number"):
-            self.assertIsNone(hm.SelfUpdate.decode(value))
+            self.assertIsNone(SelfUpdate.decode(value))
 
 
 class RunSelfUpdateTest(unittest.TestCase):
@@ -223,54 +243,47 @@ class RunSelfUpdateTest(unittest.TestCase):
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("HAUSMEISTER_", "TMUX"))}
         self.enterContext(mock.patch.dict(os.environ, clean, clear=True))
         self.self_update = self.enterContext(
-            mock.patch.object(hm, "self_update", return_value=hm.SelfUpdate("ok", "v1, the newest"))
+            mock.patch("hausmeister.cli.self_update", return_value=SelfUpdate("ok", "v1, the newest"))
         )
-        self.session = self.enterContext(mock.patch.object(hm, "tmux_session_running", return_value=False))
 
     def test_after_restart(self):
         os.environ["HAUSMEISTER_UPDATED"] = "1"
         os.environ["HAUSMEISTER_SELF"] = "ok\tv1 → v2\t2.000"
-        self.assertEqual(hm.run_self_update(True, ["update"]), hm.SelfUpdate("ok", "v1 → v2", 2.0))
+        self.assertEqual(run_self_update(True, ["update"]), SelfUpdate("ok", "v1 → v2", 2.0))
         self.self_update.assert_not_called()
 
     def test_off_in_config(self):
-        self.assertEqual(hm.run_self_update(False, ["update"]).text, "self_update = false in the config")
+        self.assertEqual(run_self_update(False, ["update"]).text, "self_update = false in the config")
         self.self_update.assert_not_called()
 
-    def test_run_in_progress(self):
-        self.session.return_value = True
-        self.assertEqual(hm.run_self_update(True, ["update"]).text, "a run is in progress")
-        self.self_update.assert_not_called()
-
-    def test_runs_and_remembers_the_result(self):
-        self.assertEqual(hm.run_self_update(True, ["update"]).text, "v1, the newest")
-        self.self_update.assert_called_once_with(hm.SCRIPT, ["update"], os.execv)
-        self.assertEqual(os.environ["HAUSMEISTER_SELF"], hm.SelfUpdate("ok", "v1, the newest").encode())
+    def test_runs(self):
+        self.assertEqual(run_self_update(True, ["update"]).text, "v1, the newest")
+        self.self_update.assert_called_once_with(SCRIPT, ["update"], os.execv)
 
 
 class OverviewSelfTest(unittest.TestCase):
     def run_update(self, self_result):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as out:
             os_release = write(Path(tmp) / "os-release", "ID=fedora\nVERSION_ID=44\n")
-            code = hm.update(
+            code = run_update(
                 [Path(tmp) / "none"], os_release, Path(tmp) / "x", out.fileno(), self_result=self_result
             ).code
             out.seek(0)
             return code, out.read().decode()
 
     def test_ok(self):
-        code, text = self.run_update(hm.SelfUpdate("ok", "v0.3.0 → v0.4.0", 1.2))
+        code, text = self.run_update(SelfUpdate("ok", "v0.3.0 → v0.4.0", 1.2))
         self.assertEqual(code, 0)
         self.assertRegex(text, r"\n ok +self +v0\.3\.0 → v0\.4\.0 +1s\n")
 
     def test_skipped_is_no_failure(self):
-        code, text = self.run_update(hm.SelfUpdate("skipped", "development checkout"))
+        code, text = self.run_update(SelfUpdate("skipped", "development checkout"))
         self.assertEqual(code, 0)
         self.assertRegex(text, r"\n skipped +self +development checkout")
         self.assertNotIn("✘", text)
 
     def test_failed(self):
-        code, text = self.run_update(hm.SelfUpdate("FAILED", "git checkout v0.4.0: error"))
+        code, text = self.run_update(SelfUpdate("FAILED", "git checkout v0.4.0: error"))
         self.assertEqual(code, 1)
         self.assertIn(" ✘ self · exit code 0\n   Reason: git checkout v0.4.0: error", text)
 
@@ -280,8 +293,8 @@ class TmuxForwardTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmux = write(Path(tmp) / "tmux", "#!/bin/sh\nexit 1\n", executable=True)
             calls = []
-            env = {"PATH": tmp, "HAUSMEISTER_SELF": "ok\tv1 → v2\t1.000"}
-            hm.start_tmux(env, True, True, lambda file, argv: calls.append(argv))
+            result = SelfUpdate("ok", "v1 → v2", 1.0)
+            start_tmux({"PATH": tmp}, True, True, lambda file, argv: calls.append(argv), self_result=result)
         argv = calls[0]
         self.assertEqual(argv[0], str(tmux))
         index = argv.index("HAUSMEISTER_SELF=ok\tv1 → v2\t1.000")

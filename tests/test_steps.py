@@ -3,9 +3,9 @@ import time
 import unittest
 from pathlib import Path
 
-from support import env_with_path, load, make_step, write
+from support import env_with_path, make_step, write
 
-hm = load()
+from hausmeister.steps import CHECK_TIMEOUT, State, evaluate, load_step, load_steps, missing_needs, parse_needs
 
 
 def process_alive(pid: int) -> bool:
@@ -27,7 +27,7 @@ class LoadStepTest(unittest.TestCase):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
     def load(self, **kwargs):
-        return hm.load_step(make_step(self.tmp, "s", **kwargs))
+        return load_step(make_step(self.tmp, "s", **kwargs))
 
     def test_defaults(self):
         step = self.load()
@@ -67,12 +67,12 @@ class LoadStepTest(unittest.TestCase):
     def test_update_not_executable(self):
         folder = make_step(self.tmp, "s")
         (folder / "update").chmod(0o644)
-        self.assertEqual(hm.load_step(folder).broken, "update is not executable")
+        self.assertEqual(load_step(folder).broken, "update is not executable")
 
     def test_check_not_executable(self):
         folder = make_step(self.tmp, "s", check="exit 0\n")
         (folder / "check").chmod(0o644)
-        self.assertEqual(hm.load_step(folder).broken, "check is not executable")
+        self.assertEqual(load_step(folder).broken, "check is not executable")
 
     def test_unknown_key_warns(self):
         step = self.load(info='name = "N"\nsudoo = true\n')
@@ -91,14 +91,14 @@ class LoadStepsTest(unittest.TestCase):
         make_step(builtin, "c", info='name = "C"\norder = 10\n')
         write(builtin / "README", "not a step")
         make_step(builtin, ".hidden")
-        self.assertEqual([s.id for s in hm.load_steps([builtin])], ["b", "c", "a"])
+        self.assertEqual([s.id for s in load_steps([builtin])], ["b", "c", "a"])
 
     def test_own_folder_replaces_builtin_as_a_whole(self):
         builtin, own = self.tmp / "builtin", self.tmp / "own"
         make_step(builtin, "x", info='name = "Built-in"\n', check="exit 0\n")
         make_step(own, "x", info='name = "Own"\n')
         make_step(builtin, "y")
-        steps = {s.id: s for s in hm.load_steps([builtin, own, self.tmp / "missing"])}
+        steps = {s.id: s for s in load_steps([builtin, own, self.tmp / "missing"])}
         self.assertEqual(steps["x"].name, "Own")
         self.assertEqual(steps["x"].path, own / "x")
         self.assertFalse(steps["x"].check.exists())  # the built-in check does not come along
@@ -107,20 +107,20 @@ class LoadStepsTest(unittest.TestCase):
 
 class NeedsTest(unittest.TestCase):
     def test_parse(self):
-        self.assertEqual(hm.parse_needs("cargo cargo-install-update"), [["cargo"], ["cargo-install-update"]])
-        self.assertEqual(hm.parse_needs(" hx | helix  git "), [["hx", "helix"], ["git"]])
-        self.assertEqual(hm.parse_needs("a|b|c"), [["a", "b", "c"]])
-        self.assertEqual(hm.parse_needs(""), [])
+        self.assertEqual(parse_needs("cargo cargo-install-update"), [["cargo"], ["cargo-install-update"]])
+        self.assertEqual(parse_needs(" hx | helix  git "), [["hx", "helix"], ["git"]])
+        self.assertEqual(parse_needs("a|b|c"), [["a", "b", "c"]])
+        self.assertEqual(parse_needs(""), [])
 
     def test_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
             write(Path(tmp) / "helix", "", executable=True)
             write(Path(tmp) / "cargo", "", executable=True)
             write(Path(tmp) / "not-executable", "")
-            self.assertEqual(hm.missing_needs("hx | helix cargo", tmp), [])
-            self.assertEqual(hm.missing_needs("cargo cargo-install-update", tmp), ["cargo-install-update"])
-            self.assertEqual(hm.missing_needs("hx | vim", tmp), ["hx | vim"])
-            self.assertEqual(hm.missing_needs("not-executable", tmp), ["not-executable"])
+            self.assertEqual(missing_needs("hx | helix cargo", tmp), [])
+            self.assertEqual(missing_needs("cargo cargo-install-update", tmp), ["cargo-install-update"])
+            self.assertEqual(missing_needs("hx | vim", tmp), ["hx | vim"])
+            self.assertEqual(missing_needs("not-executable", tmp), ["not-executable"])
 
 
 class EvaluateTest(unittest.TestCase):
@@ -130,9 +130,9 @@ class EvaluateTest(unittest.TestCase):
         write(self.bin / "tool", "", executable=True)
         self.steps_dir = self.tmp / "steps"
 
-    def evaluate(self, timeout=hm.CHECK_TIMEOUT):
-        steps = hm.load_steps([self.steps_dir])
-        hm.evaluate(steps, env_with_path(f"{self.bin}:/usr/bin:/bin"), timeout)
+    def evaluate(self, timeout=CHECK_TIMEOUT):
+        steps = load_steps([self.steps_dir])
+        evaluate(steps, env_with_path(f"{self.bin}:/usr/bin:/bin"), timeout)
         return {s.id: s for s in steps}
 
     def test_states(self):
@@ -144,19 +144,19 @@ class EvaluateTest(unittest.TestCase):
         )
         make_step(self.steps_dir, "broken", info=None)
         steps = self.evaluate()
-        self.assertEqual(steps["no-check"].state, hm.INSTALLED)
-        self.assertEqual(steps["check-0"].state, hm.INSTALLED)
-        self.assertEqual(steps["check-1"].state, hm.NOT_IN_USE)
+        self.assertEqual(steps["no-check"].state, State.INSTALLED)
+        self.assertEqual(steps["check-0"].state, State.INSTALLED)
+        self.assertEqual(steps["check-1"].state, State.NOT_IN_USE)
         self.assertEqual(
-            (steps["missing"].state, steps["missing"].detail), (hm.NOT_INSTALLED, "missing hausmeister-test-missing")
+            (steps["missing"].state, steps["missing"].detail), (State.NOT_INSTALLED, "missing hausmeister-test-missing")
         )
-        self.assertEqual((steps["broken"].state, steps["broken"].detail), (hm.BROKEN, "no info.toml"))
+        self.assertEqual((steps["broken"].state, steps["broken"].detail), (State.BROKEN, "no info.toml"))
 
     def test_check_gets_environment(self):
         make_step(
             self.steps_dir, "s", check='[ "$HAUSMEISTER_STEP_DIR" = "$(dirname "$0")" ] && [ "$PWD" = "$HOME" ]\n'
         )
-        self.assertEqual(self.evaluate()["s"].state, hm.INSTALLED)
+        self.assertEqual(self.evaluate()["s"].state, State.INSTALLED)
 
     def test_check_that_runs_too_long(self):
         # The timeout must also stop the children of the check, not only bash.
@@ -164,7 +164,7 @@ class EvaluateTest(unittest.TestCase):
         make_step(self.steps_dir, "slow", check=f'sleep 30 &\necho $! > "{pid_file}"\nwait\n')
         start = time.monotonic()
         steps = self.evaluate(timeout=0.5)
-        self.assertEqual(steps["slow"].state, hm.NOT_IN_USE)
+        self.assertEqual(steps["slow"].state, State.NOT_IN_USE)
         self.assertLess(time.monotonic() - start, 5)
         self.assertFalse(process_alive(int(pid_file.read_text())))
 
@@ -173,7 +173,7 @@ class EvaluateTest(unittest.TestCase):
             make_step(self.steps_dir, f"s{i}", check="sleep 0.5\n")
         start = time.monotonic()
         steps = self.evaluate()
-        self.assertTrue(all(s.state == hm.INSTALLED for s in steps.values()))
+        self.assertTrue(all(s.state == State.INSTALLED for s in steps.values()))
         self.assertLess(time.monotonic() - start, 1.5)
 
 

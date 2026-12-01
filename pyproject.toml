@@ -1,0 +1,32 @@
+# Settings of the tools that check the code. hausmeister itself is a git
+# clone, not a pip package: see README.md. CI runs all of these.
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "I", "SIM", "C4", "PIE", "RUF", "PLE", "PLW"]
+ignore = [
+    "SIM105",  # try/except/pass reads more plainly than contextlib.suppress in most places here
+    "PLW1510", # subprocess.run: the code looks at returncode itself
+    "PLW2901", # reusing the loop variable for its cleaned-up value is fine
+    "RUF001",  # the overview uses typographic characters on purpose: – · → ─
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.isort]
+# tests/support.py puts src/ on sys.path, so it comes before hausmeister.
+section-order = ["future", "standard-library", "third-party", "support", "first-party", "local-folder"]
+known-first-party = ["hausmeister"]
+
+[tool.ruff.lint.isort.sections]
+support = ["support"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src/hausmeister"]  # hausmeister.py has the same module name; test_architecture checks it
+mypy_path = "src"

@@ -2,17 +2,29 @@ import datetime
 import os
 import pty
 import re
+import signal
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import FEDORA_44, FIXTURE_STEPS, load, write
+from support import DISTRO, FEDORA_44, FIXTURE_STEPS, make_step, write
 
-hm = load()
+from hausmeister.cli import main
+from hausmeister.overview import (
+    RunInfo,
+    format_duration,
+    format_megabytes,
+    render_overview,
+    render_table,
+)
+from hausmeister.runner import Result, Runner, describe_exit, last_lines, spawn_update
+from hausmeister.steps import State, Step, base_env, load_steps
+from hausmeister.tmux import tmux_window_name
+from hausmeister.update import run_update
 
-DISTRO = hm.Distro("fedora", "44", "Fedora Linux 44")
 PRINT_CTTY = "print('ctty', open('/proc/self/stat').read().rsplit(')', 1)[1].split()[4], flush=True)"
 
 
@@ -22,13 +34,16 @@ class RunnerTest(unittest.TestCase):
         self.os_release = write(self.tmp / "os-release", FEDORA_44)
         self.enterContext(mock.patch.dict(os.environ, FAKE_OS_RELEASE=str(self.os_release)))
         self.out = self.enterContext(tempfile.TemporaryFile())
-        self.all_steps = {s.id: s for s in hm.load_steps([FIXTURE_STEPS])}
+        self.all_steps = {s.id: s for s in load_steps([FIXTURE_STEPS])}
 
     def run_steps(self, *ids):
         steps = [self.all_steps[i] for i in ids]
-        results, stopped = hm.run_steps(steps, hm.base_env(DISTRO), self.os_release, self.out.fileno())
+        results, stopped = self.runner().run_steps(steps)
         self.assertFalse(stopped)
         return {r.step.id: r for r in results}
+
+    def runner(self, **kwargs):
+        return Runner(base_env(DISTRO), self.out.fileno(), self.os_release, **kwargs)
 
     def output(self):
         self.out.seek(0)
@@ -45,15 +60,15 @@ class RunnerTest(unittest.TestCase):
         seen = []
         steps = [self.all_steps[i] for i in ("fail", "ok")]
         before = lambda step, position, results: seen.append((step.id, position, len(results)))  # noqa: E731
-        hm.run_steps(steps, hm.base_env(DISTRO), self.os_release, self.out.fileno(), before_step=before)
+        self.runner().run_steps(steps, before)
         self.assertEqual(seen, [("fail", "1/2", 0), ("ok", "2/2", 1)])
         self.assertRegex(self.output(), r"· 1/2 · fail · Fails ──\n(.|\n)*· 2/2 · ok · Prints and succeeds ──\n")
 
     def test_no_sudo_counts_too(self):
-        steps = [hm.Step(id="root", path=self.tmp, name="Root", sudo=True), self.all_steps["ok"]]
+        steps = [Step(id="root", path=self.tmp, name="Root", sudo=True), self.all_steps["ok"]]
         seen = []
         before = lambda step, position, results: seen.append((step.id, position))  # noqa: E731
-        hm.run_steps(steps, hm.base_env(DISTRO), self.os_release, self.out.fileno(), False, before_step=before)
+        self.runner(have_sudo=False).run_steps(steps, before)
         self.assertEqual(seen, [("ok", "2/2")])
 
     def test_failure_does_not_stop_the_run(self):
@@ -100,7 +115,7 @@ class RunnerTest(unittest.TestCase):
         if pid == 0:
             try:
                 exec(PRINT_CTTY)
-                hm.spawn_update([sys.executable, "-c", PRINT_CTTY], dict(os.environ), Path.home(), 1)
+                spawn_update([sys.executable, "-c", PRINT_CTTY], dict(os.environ), Path.home(), 1)
             finally:
                 os._exit(0)
         output = b""
@@ -119,66 +134,121 @@ class RunnerTest(unittest.TestCase):
         self.assertNotEqual(ttys[0], "0")
         self.assertEqual(ttys[1], ttys[0])
 
+    def test_step_dies_while_it_is_moved(self):
+        """Ctrl-C during the move stops the waiting sh: no crash, no open fds."""
+        before = len(os.listdir("/proc/self/fd"))
+
+        def move(pid):
+            os.kill(pid, signal.SIGKILL)
+            os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+
+        exit_code, _ = spawn_update(["true"], dict(os.environ), Path.home(), self.out.fileno(), move=move)
+        self.assertEqual(exit_code, -signal.SIGKILL)
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+
     def test_update_that_cannot_start(self):
-        step = hm.Step(id="gone", path=self.tmp / "gone", name="Gone")
-        results, _ = hm.run_steps([step], hm.base_env(DISTRO), self.os_release, self.out.fileno())
+        step = Step(id="gone", path=self.tmp / "gone", name="Gone")
+        results, _ = self.runner().run_steps([step])
         self.assertEqual((results[0].status, results[0].exit_code), ("FAILED", 127))
 
+    def ctrl_c_step(self, step_id, presses, exit_code, order):
+        """A step that presses Ctrl-C: it sends SIGINT to hausmeister, its parent.
+        The pause keeps two signals apart: the kernel merges a signal that comes
+        while the same one is still pending, as no human double press would."""
+        kills = "".join("kill -INT $PPID\nsleep 0.3\n" for _ in range(presses))
+        return make_step(
+            self.tmp / "steps", step_id, f'name = "{step_id}"\norder = {order}\n', kills + f"exit {exit_code}\n"
+        )
+
+    def ctrl_c_run(self, *specs):
+        for order, (step_id, presses, exit_code) in enumerate(specs):
+            self.ctrl_c_step(step_id, presses, exit_code, order)
+        return self.runner().run_steps(load_steps([self.tmp / "steps"]))
+
     def test_ctrl_c_cancels_the_step(self):
-        with mock.patch.object(hm, "spawn_update", return_value=(-2, b"", [100.0])):
-            result, stop = hm.run_step(self.all_steps["ok"], {}, "44", self.os_release, self.out.fileno())
-        self.assertEqual((result.status, result.reason, stop), ("cancelled", "cancelled", False))
-        with mock.patch.object(hm, "spawn_update", return_value=(-2, b"", [100.0, 101.5])):
-            _, stop = hm.run_step(self.all_steps["ok"], {}, "44", self.os_release, self.out.fileno())
-        self.assertTrue(stop)
-        with mock.patch.object(hm, "spawn_update", return_value=(-2, b"", [100.0, 103.0])):
-            _, stop = hm.run_step(self.all_steps["ok"], {}, "44", self.os_release, self.out.fileno())
-        self.assertFalse(stop)
+        results, stopped = self.ctrl_c_run(("a", 1, 130), ("b", 0, 0))
+        self.assertEqual([(r.status, r.reason) for r in results], [("cancelled", "cancelled"), ("ok", "")])
+        self.assertFalse(stopped)
+
+    def test_ctrl_c_twice_stops_the_run(self):
+        results, stopped = self.ctrl_c_run(("a", 2, 130), ("b", 0, 0))
+        self.assertEqual([r.step.id for r in results], ["a"])
+        self.assertTrue(stopped)
+
+    def test_ctrl_c_twice_across_two_steps_stops_the_run(self):
+        # Most tools exit on the first Ctrl-C, so the second press comes in the next step.
+        results, stopped = self.ctrl_c_run(("a", 1, 130), ("b", 1, 130), ("c", 0, 0))
+        self.assertEqual([r.status for r in results], ["cancelled", "cancelled"])
+        self.assertTrue(stopped)
+
+    def test_ctrl_c_twice_in_the_last_step(self):
+        """No other step is left, so the run was not stopped: the step is cancelled."""
+        results, stopped = self.ctrl_c_run(("a", 2, 130))
+        self.assertEqual((results[0].status, stopped), ("cancelled", False))
 
     def test_ctrl_c_ignored_by_a_step_that_succeeds(self):
-        with mock.patch.object(hm, "spawn_update", return_value=(0, b"", [100.0])):
-            result, stop = hm.run_step(self.all_steps["ok"], {}, "44", self.os_release, self.out.fileno())
-        self.assertEqual((result.status, stop), ("ok", False))
+        results, stopped = self.ctrl_c_run(("a", 1, 0))
+        self.assertEqual((results[0].status, stopped), ("ok", False))
+
+    def test_ctrl_c_between_steps_does_not_crash(self):
+        def before(step, position, results):
+            os.kill(os.getpid(), signal.SIGINT)
+
+        results, stopped = self.runner().run_steps([self.all_steps["ok"]], before)
+        self.assertEqual((results[0].status, stopped), ("ok", False))
+
+    def test_background_child_that_keeps_writing(self):
+        pid_file = self.tmp / "pid"
+        loop = f'(for _ in $(seq 200); do echo more; sleep 0.05; done) &\necho $! > "{pid_file}"\nexit 0\n'
+        make_step(self.tmp / "steps", "chatty", update=loop)
+        self.enterContext(mock.patch("hausmeister.runner.AFTER_EXIT", 0.1))
+        self.addCleanup(lambda: os.kill(int(pid_file.read_text()), signal.SIGKILL))
+        start = time.monotonic()
+        results, _ = self.runner().run_steps(load_steps([self.tmp / "steps"]))
+        self.assertEqual(results[0].status, "ok")
+        self.assertLess(time.monotonic() - start, 5)
 
 
 class LastLinesTest(unittest.TestCase):
     def test_progress_bar_and_colours(self):
         output = b"\x1b[32mone\x1b[0m\r\n\r\n 10%\r 50%\r100%\r\ntwo  \r\n"
-        self.assertEqual(hm.last_lines(output), ["one", "100%", "two"])
+        self.assertEqual(last_lines(output), ["one", "100%", "two"])
 
     def test_only_the_last_lines(self):
         output = "".join(f"line {i}\r\n" for i in range(10)).encode()
-        self.assertEqual(hm.last_lines(output, 5), [f"line {i}" for i in range(5, 10)])
+        self.assertEqual(last_lines(output, 5), [f"line {i}" for i in range(5, 10)])
         many = "".join(f"line {i}\r\n" for i in range(100)).encode()
-        self.assertEqual(len(hm.last_lines(many)), 40)
+        self.assertEqual(len(last_lines(many)), 40)
 
 
 class OverviewTest(unittest.TestCase):
     def test_overview(self):
         def step(step_id, state, name="", detail=""):
-            return hm.Step(id=step_id, path=Path("/x"), name=name or step_id, state=state, detail=detail)
+            return Step(id=step_id, path=Path("/x"), name=name or step_id, state=state, detail=detail)
 
-        dnf = step("dnf", hm.INSTALLED, "System packages (dnf)")
-        rustup = step("rustup", hm.INSTALLED, "Rust toolchains")
-        fwupd = step("fwupd", hm.INSTALLED, "Firmware")
+        dnf = step("dnf", State.INSTALLED, "System packages (dnf)")
+        rustup = step("rustup", State.INSTALLED, "Rust toolchains")
+        fwupd = step("fwupd", State.INSTALLED, "Firmware")
         steps = [
             dnf,
             rustup,
             fwupd,
-            step("flatpak-system", hm.NOT_IN_USE),
-            step("apt", hm.NOT_INSTALLED, detail="missing apt-get"),
-            step("snap", hm.NOT_INSTALLED),
-            step("mine", hm.BROKEN, detail="no info.toml"),
+            step("flatpak-system", State.NOT_IN_USE),
+            step("apt", State.NOT_INSTALLED, detail="missing apt-get"),
+            step("snap", State.NOT_INSTALLED),
+            step("mine", State.BROKEN, detail="no info.toml"),
         ]
         results = [
-            hm.Result(dnf, "ok", 0, 185.4, reboot=True, received=412_345_678),
-            hm.Result(fwupd, "ok", 0, 4.04, note="Firmware updates available. Run: fwupdmgr update", received=12_400),
-            hm.Result(
+            Result(dnf, "ok", 0, 185.4, reboot=True, received=412_345_678),
+            Result(fwupd, "ok", 0, 4.04, note="Firmware updates available. Run: fwupdmgr update", received=12_400),
+            Result(
                 rustup, "FAILED", 1, 6.2, reason="A download failed.", tail=["error: could not download"], received=None
             ),
         ]
         started = datetime.datetime(2026, 11, 6, 4, 19, 0)
-        text = hm.render_overview(DISTRO, steps, results, started, started + datetime.timedelta(seconds=252), False)
+        text = render_overview(
+            RunInfo(DISTRO, steps, started), results, started + datetime.timedelta(seconds=252), False
+        )
         self.assertEqual(
             text,
             "\n".join(
@@ -206,35 +276,35 @@ class OverviewTest(unittest.TestCase):
 
     def test_nothing_ran(self):
         started = datetime.datetime(2026, 11, 6, 4, 19, 0)
-        text = hm.render_overview(DISTRO, [], [], started, started, True)
+        text = render_overview(RunInfo(DISTRO, [], started), [], started, True)
         self.assertIn(" No step applies on this machine.", text)
         self.assertIn(" Stopped with Ctrl-C.", text)
 
     def test_signal(self):
-        self.assertEqual(hm.describe_exit(-15), "killed by signal 15")
+        self.assertEqual(describe_exit(-15), "killed by signal 15")
 
     def test_without_network_counters(self):
-        step = hm.Step(id="dnf", path=Path("/x"), name="System packages (dnf)", state=hm.INSTALLED)
-        lines = hm.render_table([hm.Result(step, "ok", 0, 9.4)], lambda text, colour: text)
+        step = Step(id="dnf", path=Path("/x"), name="System packages (dnf)", state=State.INSTALLED)
+        lines = render_table([Result(step, "ok", 0, 9.4)], lambda text, colour: text)
         self.assertEqual(lines[1], " ok        dnf             System packages (dnf)     9s")
         self.assertNotIn("download", lines[0])
 
     def test_not_run(self):
-        step = hm.Step(id="dnf", path=Path("/x"), name="dnf", state=hm.INSTALLED)
-        ran = hm.Step(id="uv", path=Path("/x"), name="uv", state=hm.INSTALLED)
-        results = [hm.Result(step, "FAILED", 0, 0.0, ran=False), hm.Result(ran, "ok", 0, 2, received=5_000_000)]
-        lines = hm.render_table(results, lambda text, colour: text)
+        step = Step(id="dnf", path=Path("/x"), name="dnf", state=State.INSTALLED)
+        ran = Step(id="uv", path=Path("/x"), name="uv", state=State.INSTALLED)
+        results = [Result(step, "FAILED", 0, 0.0, ran=False), Result(ran, "ok", 0, 2, received=5_000_000)]
+        lines = render_table(results, lambda text, colour: text)
         self.assertRegex(lines[1], r" FAILED +dnf +dnf +– +–$")
 
     def test_format_duration(self):
         self.assertEqual(
-            [hm.format_duration(s) for s in (0.04, 0.6, 9.94, 12.9, 59.6, 60, 185.4, 3725)],
+            [format_duration(s) for s in (0.04, 0.6, 9.94, 12.9, 59.6, 60, 185.4, 3725)],
             ["0s", "1s", "10s", "13s", "1m 00s", "1m 00s", "3m 05s", "1h 02m"],
         )
 
     def test_format_megabytes(self):
         self.assertEqual(
-            [hm.format_megabytes(n) for n in (None, 0, 12_400, 49_999, 412_345_678, 1_234_567_890)],
+            [format_megabytes(n) for n in (None, 0, 12_400, 49_999, 412_345_678, 1_234_567_890)],
             ["", "0.0 MB", "0.0 MB", "0.0 MB", "412.3 MB", "1234.6 MB"],
         )
 
@@ -250,7 +320,7 @@ class UpdateCommandTest(unittest.TestCase):
         self.enterContext(mock.patch("sys.stderr", new=self.enterContext(tempfile.TemporaryFile(mode="w+"))))
 
     def update(self, *dirs):
-        code = hm.update(list(dirs), self.os_release, self.tmp / "no-ostree-booted", self.out.fileno()).code
+        code = run_update(list(dirs), self.os_release, self.tmp / "no-ostree-booted", self.out.fileno()).code
         self.out.seek(0)
         return code, self.out.read().decode()
 
@@ -276,11 +346,24 @@ class UpdateCommandTest(unittest.TestCase):
         for i, step_id in enumerate(("a", "b"), 1):
             write(steps / step_id / "info.toml", f'name = "{step_id}"\norder = {i}\n')
             write(steps / step_id / "update", "#!/bin/sh\nexit 0\n", executable=True)
-        hm.update([steps], self.os_release, self.tmp / "x", self.out.fileno(), title=titles.append)
+        run_update([steps], self.os_release, self.tmp / "x", self.out.fileno(), title=titles.append)
         self.assertEqual(titles, ["1/2 a", "2/2 b", "done"])
         titles.clear()
-        hm.update([FIXTURE_STEPS], self.os_release, self.tmp / "x", self.out.fileno(), title=titles.append)
+        run_update([FIXTURE_STEPS], self.os_release, self.tmp / "x", self.out.fileno(), title=titles.append)
         self.assertRegex(titles[-1], r"^\d+ failed$")
+
+    def test_ctrl_c_after_the_last_step(self):
+        """A press after the last step still gives the overview."""
+
+        def title(text):
+            if text in ("done", "1 failed"):
+                os.kill(os.getpid(), signal.SIGINT)
+
+        steps = self.tmp / "steps"
+        make_step(steps, "a")
+        run_update([steps], self.os_release, self.tmp / "x", self.out.fileno(), title=title)
+        self.out.seek(0)
+        self.assertIn(" ok        a ", self.out.read().decode())
 
     def test_tmux_window_name(self):
         bin_dir = self.tmp / "bin"
@@ -288,23 +371,23 @@ class UpdateCommandTest(unittest.TestCase):
         write(bin_dir / "tmux", f'#!/bin/sh\necho "$*" >> {log}\n', executable=True)
         env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "TMUX": "/tmp/tmux-1000/default,1,0", "TMUX_PANE": "%3"}
         with mock.patch.dict(os.environ, env):
-            hm.tmux_window_name("2/7 dnf")
+            tmux_window_name("2/7 dnf")
         self.assertEqual(log.read_text(), "rename-window -t %3 2/7 dnf\n")
         with mock.patch.dict(os.environ, {"PATH": env["PATH"]}, clear=True):
-            hm.tmux_window_name("outside of tmux")
+            tmux_window_name("outside of tmux")
         self.assertEqual(log.read_text(), "rename-window -t %3 2/7 dnf\n")
 
     def test_refuses_root(self):
-        with mock.patch.object(hm.os, "geteuid", return_value=0), mock.patch.object(hm, "update") as update:
-            self.assertEqual(hm.main(["update"]), 2)
+        with mock.patch.object(os, "geteuid", return_value=0), mock.patch("hausmeister.cli.run_update") as update:
+            self.assertEqual(main(["update"]), 2)
         update.assert_not_called()
 
     def test_no_command_shows_help(self):
         with (
             mock.patch("sys.stdout", new=self.enterContext(tempfile.TemporaryFile(mode="w+"))) as out,
-            mock.patch.object(hm, "update") as update,
+            mock.patch("hausmeister.cli.run_update") as update,
         ):
-            self.assertEqual(hm.main([]), 0)
+            self.assertEqual(main([]), 0)
             out.seek(0)
             self.assertIn("usage: hausmeister", out.read())
         update.assert_not_called()

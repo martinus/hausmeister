@@ -7,28 +7,27 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import FEDORA_44, FIXTURE_STEPS, ROOT, load, make_step, write
+from support import FEDORA_44, FIXTURE_STEPS, ROOT, make_step, write
 
-hm = load()
+from hausmeister.sudo import SudoKeepAlive, cache_sudo
+from hausmeister.update import run_update
 
 SUDO_STEPS = ROOT / "tests" / "fixtures" / "sudo-steps"
 
 
 class CacheSudoTest(unittest.TestCase):
     def test_result(self):
-        self.assertTrue(hm.cache_sudo(["true"]))
-        self.assertFalse(hm.cache_sudo(["false"]))
-        self.assertFalse(hm.cache_sudo(["/nonexistent/hausmeister-test-sudo"]))
+        self.assertTrue(cache_sudo(["true"]))
+        self.assertFalse(cache_sudo(["false"]))
+        self.assertFalse(cache_sudo(["/nonexistent/hausmeister-test-sudo"]))
 
 
 class SudoKeepAliveTest(unittest.TestCase):
     def test_refreshes_until_stopped(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "log"
-            keep_alive = hm.SudoKeepAlive(["sh", "-c", f"echo refresh >> {log}"], interval=0.05)
-            keep_alive.start()
-            threading.Event().wait(0.5)
-            keep_alive.stop()
+            with SudoKeepAlive(["sh", "-c", f"echo refresh >> {log}"], interval=0.05):
+                threading.Event().wait(0.5)
             count = len(log.read_text().splitlines())
             self.assertGreaterEqual(count, 2)
             threading.Event().wait(0.2)
@@ -45,14 +44,14 @@ class UpdateWithSudoTest(unittest.TestCase):
         self.out = self.enterContext(tempfile.TemporaryFile())
         self.enterContext(mock.patch("sys.stderr", new=self.enterContext(tempfile.TemporaryFile(mode="w+"))))
         self.sudo(validate_ok=True)
-        self.enterContext(mock.patch.object(hm, "SUDO_REFRESH", self.fake("refresh", True)))
-        self.enterContext(mock.patch.object(hm, "SUDO_REFRESH_INTERVAL", 0.05))
+        self.enterContext(mock.patch("hausmeister.sudo.SUDO_REFRESH", self.fake("refresh", True)))
+        self.enterContext(mock.patch("hausmeister.sudo.SUDO_REFRESH_INTERVAL", 0.05))
 
     def fake(self, word, ok):
         return ["sh", "-c", f"echo {word} >> {self.log}; exit {0 if ok else 1}"]
 
     def sudo(self, validate_ok):
-        patcher = mock.patch.object(hm, "SUDO_VALIDATE", self.fake("validate", validate_ok))
+        patcher = mock.patch("hausmeister.sudo.SUDO_VALIDATE", self.fake("validate", validate_ok))
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -60,7 +59,7 @@ class UpdateWithSudoTest(unittest.TestCase):
         return self.log.read_text().splitlines() if self.log.exists() else []
 
     def update(self, *dirs):
-        code = hm.update(list(dirs), self.os_release, self.tmp / "no-ostree-booted", self.out.fileno()).code
+        code = run_update(list(dirs), self.os_release, self.tmp / "no-ostree-booted", self.out.fileno()).code
         self.out.seek(0)
         return code, self.out.read().decode()
 

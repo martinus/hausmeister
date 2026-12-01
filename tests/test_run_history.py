@@ -9,9 +9,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import FEDORA_44, FIXTURE_STEPS, load, make_step, write
+from support import FEDORA_44, FIXTURE_STEPS, make_step, write
 
-hm = load()
+from hausmeister.cli import main
+from hausmeister.history import list_runs, new_run_dir, runs_dir_path, show_log
+from hausmeister.overview import summary_line
+from hausmeister.runner import Result
+from hausmeister.selfupdate import SelfUpdate
+from hausmeister.steps import Step
+from hausmeister.system import short_path
+from hausmeister.update import run_update
 
 NOW = datetime.datetime(2026, 11, 29, 4, 19, 26)
 
@@ -28,20 +35,20 @@ class NewRunDirTest(unittest.TestCase):
 
     def test_location(self):
         with mock.patch.dict(os.environ, XDG_STATE_HOME=str(self.tmp)):
-            self.assertEqual(hm.runs_dir_path(), self.runs)
+            self.assertEqual(runs_dir_path(), self.runs)
 
     def test_folder_and_last_link(self):
-        run = hm.new_run_dir(self.runs, NOW)
+        run = new_run_dir(self.runs, NOW)
         self.assertEqual(run, self.runs / "2026-11-29T04-19-26")
         self.assertTrue(run.is_dir())
         self.assertEqual(os.readlink(self.runs / "last"), "2026-11-29T04-19-26")
-        later = hm.new_run_dir(self.runs, NOW + datetime.timedelta(minutes=1))
+        later = new_run_dir(self.runs, NOW + datetime.timedelta(minutes=1))
         self.assertEqual((self.runs / "last").resolve(), later.resolve())
 
     def test_same_second(self):
         for _ in range(11):
-            hm.new_run_dir(self.runs, NOW, keep=20)
-        found = names(hm.list_runs(self.runs))
+            new_run_dir(self.runs, NOW, keep=20)
+        found = names(list_runs(self.runs))
         self.assertEqual(found[:3], ["2026-11-29T04-19-26-11", "2026-11-29T04-19-26-10", "2026-11-29T04-19-26-9"])
         self.assertEqual(found[-1], "2026-11-29T04-19-26")
 
@@ -50,9 +57,9 @@ class NewRunDirTest(unittest.TestCase):
         (self.runs / "2020-01-01").mkdir(parents=True)  # not a run name
         write(self.runs / "2020-01-01T00-00-00", "a file, not a folder")
         for minute in range(5):
-            hm.new_run_dir(self.runs, NOW + datetime.timedelta(minutes=minute), keep=3)
+            new_run_dir(self.runs, NOW + datetime.timedelta(minutes=minute), keep=3)
         self.assertEqual(
-            names(hm.list_runs(self.runs)), ["2026-11-29T04-23-26", "2026-11-29T04-22-26", "2026-11-29T04-21-26"]
+            names(list_runs(self.runs)), ["2026-11-29T04-23-26", "2026-11-29T04-22-26", "2026-11-29T04-21-26"]
         )
         left = {p.name for p in self.runs.iterdir()}
         self.assertTrue({"notes.txt", "2020-01-01", "2020-01-01T00-00-00", "last"} <= left)
@@ -60,20 +67,20 @@ class NewRunDirTest(unittest.TestCase):
 
     def test_unusable(self):
         blocker = write(self.tmp / "file", "")
-        self.assertIsNone(hm.new_run_dir(blocker / "runs", NOW))
+        self.assertIsNone(new_run_dir(blocker / "runs", NOW))
         self.assertIn("Running without step logs", self.stderr.getvalue())
 
     def test_removes_last_run_of_old_versions(self):
         old = self.tmp / "hausmeister" / "last-run"
         write(old / "dnf.log", "old")
-        hm.new_run_dir(self.runs, NOW)
+        new_run_dir(self.runs, NOW)
         self.assertFalse(old.exists())
 
     def test_keeps_other_files_in_last_run(self):
         old = self.tmp / "hausmeister" / "last-run"
         write(old / "dnf.log", "old")
         write(old / "notes.txt", "keep me")
-        hm.new_run_dir(self.runs, NOW)
+        new_run_dir(self.runs, NOW)
         self.assertEqual(names(old.iterdir()), ["notes.txt"])
 
 
@@ -86,13 +93,13 @@ class UpdateHistoryTest(unittest.TestCase):
 
     def update(self, steps_dir, **kwargs):
         with tempfile.TemporaryFile() as out:
-            code = hm.update([steps_dir], self.os_release, self.tmp / "no-ostree", out.fileno(), **kwargs).code
+            code = run_update([steps_dir], self.os_release, self.tmp / "no-ostree", out.fileno(), **kwargs).code
             out.seek(0)
             return code, out.read().decode()
 
     def test_logs_overview_and_summary(self):
         _, screen = self.update(FIXTURE_STEPS, runs_dir=self.runs)
-        run = hm.list_runs(self.runs)[0]
+        run = list_runs(self.runs)[0]
         self.assertTrue((run / "ok.log").is_file())
         self.assertIn(f"   Full log: {run / 'fail.log'}\n", screen)
         overview = (run / "overview.txt").read_text()
@@ -122,7 +129,7 @@ class UpdateHistoryTest(unittest.TestCase):
         steps = self.tmp / "steps"
         make_step(steps, "a")
         with tempfile.TemporaryFile() as out:
-            end = hm.update([steps], self.os_release, self.tmp / "no-ostree", out.fileno(), runs_dir=self.runs)
+            end = run_update([steps], self.os_release, self.tmp / "no-ostree", out.fileno(), runs_dir=self.runs)
         end.note("Reboot at 04:23 (from the menu).", "reboot at 04:23")
         overview = (self.runs / "last" / "overview.txt").read_text()
         self.assertIn("\n Reboot at 04:23 (from the menu).\n", overview)
@@ -135,7 +142,7 @@ class UpdateHistoryTest(unittest.TestCase):
     def test_self_line_in_the_saved_overview(self):
         steps = self.tmp / "steps"
         make_step(steps, "a")
-        self.update(steps, runs_dir=self.runs, self_result=hm.SelfUpdate("ok", "v0.3.0 → v0.4.0", 1.2))
+        self.update(steps, runs_dir=self.runs, self_result=SelfUpdate("ok", "v0.3.0 → v0.4.0", 1.2))
         self.assertIn(" ok        self ", (self.runs / "last" / "overview.txt").read_text())
 
     def test_without_runs_dir(self):
@@ -147,7 +154,7 @@ class UpdateHistoryTest(unittest.TestCase):
 
 class SummaryLineTest(unittest.TestCase):
     def result(self, step_id, status, reboot=False, received=None):
-        return hm.Result(hm.Step(id=step_id, path=Path("/x")), status, 0, 1.0, reboot=reboot, received=received)
+        return Result(Step(id=step_id, path=Path("/x")), status, 0, 1.0, reboot=reboot, received=received)
 
     def test_line(self):
         results = [
@@ -155,13 +162,13 @@ class SummaryLineTest(unittest.TestCase):
             self.result("rustup", "FAILED", received=3_000_000),
             self.result("x", "skipped"),
         ]
-        line = hm.summary_line(results, NOW, NOW + datetime.timedelta(minutes=4, seconds=12), "")
+        line = summary_line(results, NOW, NOW + datetime.timedelta(minutes=4, seconds=12), "")
         self.assertEqual(
             line, "2026-11-29 04:19 · 4m 12s · 415.0 MB downloaded · 2 ok, 1 failed: rustup · reboot needed"
         )
 
     def test_all_ok_and_note(self):
-        line = hm.summary_line([self.result("dnf", "ok")], NOW, NOW, "not finished")
+        line = summary_line([self.result("dnf", "ok")], NOW, NOW, "not finished")
         self.assertEqual(line, "2026-11-29 04:19 · 0s · 1 ok · not finished")
 
 
@@ -172,7 +179,7 @@ class ShowLogTest(unittest.TestCase):
         self.stderr = self.enterContext(mock.patch("sys.stderr", new=io.StringIO()))
 
     def add_run(self, minute, overview=None, summary=None):
-        run = hm.new_run_dir(self.runs, NOW + datetime.timedelta(minutes=minute))
+        run = new_run_dir(self.runs, NOW + datetime.timedelta(minutes=minute))
         if overview is not None:
             write(run / "overview.txt", overview)
         if summary is not None:
@@ -182,7 +189,7 @@ class ShowLogTest(unittest.TestCase):
     def show(self, *args):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = hm.show_log(self.runs, *args)
+            code = show_log(self.runs, *args)
         return code, out.getvalue()
 
     def test_no_run(self):
@@ -193,8 +200,8 @@ class ShowLogTest(unittest.TestCase):
     def test_last_and_earlier(self):
         old = self.add_run(0, " old overview\n")
         new = self.add_run(1, " new overview\n")
-        self.assertEqual(self.show(1, False), (0, f" new overview\n Logs: {hm.short_path(new)}/\n"))
-        self.assertEqual(self.show(2, False), (0, f" old overview\n Logs: {hm.short_path(old)}/\n"))
+        self.assertEqual(self.show(1, False), (0, f" new overview\n Logs: {short_path(new)}/\n"))
+        self.assertEqual(self.show(2, False), (0, f" old overview\n Logs: {short_path(old)}/\n"))
 
     def test_no_such_run(self):
         self.add_run(0, "x\n")
@@ -218,8 +225,8 @@ class ShowLogTest(unittest.TestCase):
         self.add_run(0, " the overview\n")
         out = io.StringIO()
         with mock.patch.dict(os.environ, XDG_STATE_HOME=str(self.tmp)), contextlib.redirect_stdout(out):
-            self.assertEqual(hm.main(["log"]), 0)
-            self.assertEqual(hm.main(["log", "--list"]), 0)
+            self.assertEqual(main(["log"]), 0)
+            self.assertEqual(main(["log", "--list"]), 0)
         self.assertIn(" the overview\n", out.getvalue())
 
 

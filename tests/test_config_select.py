@@ -9,6 +9,7 @@ import re
 import select
 import signal
 import struct
+import sys
 import tempfile
 import termios
 import time
@@ -17,9 +18,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import FEDORA_44, FIXTURE_STEPS, load, write
+from support import FEDORA_44, FIXTURE_STEPS, write
 
-hm = load()
+from hausmeister.cli import main
+from hausmeister.config import CannotRewrite, read_selection, render_select, rewrite_select, save_selection
+from hausmeister.distro import Distro
+from hausmeister.history import run_lock_path
+from hausmeister.selection import Selection, curses_select, text_select
+from hausmeister.steps import State, Step, load_steps
+from hausmeister.system import try_lock
+from hausmeister.update import run_update, steps_to_run
 
 CONFIG = """# hausmeister config. "hausmeister update --config" rewrites only the [select] table.
 
@@ -39,24 +47,24 @@ key = "value"
 """
 
 
-def step(step_id, state=hm.INSTALLED, default=True, name=""):
-    return hm.Step(id=step_id, path=Path("/x") / step_id, name=name or step_id, state=state, default=default)
+def step(step_id, state=State.INSTALLED, default=True, name=""):
+    return Step(id=step_id, path=Path("/x") / step_id, name=name or step_id, state=state, default=default)
 
 
 class ReadSelectionTest(unittest.TestCase):
     def test_no_table(self):
-        self.assertEqual(hm.read_selection({}), (None, []))
-        self.assertEqual(hm.read_selection({"select": 1})[0], None)
+        self.assertEqual(read_selection({}), (None, []))
+        self.assertEqual(read_selection({"select": 1})[0], None)
 
     def test_values(self):
-        selection, warnings = hm.read_selection({"select": {"dnf": True, "apt": False, "x": "yes"}})
+        selection, warnings = read_selection({"select": {"dnf": True, "apt": False, "x": "yes"}})
         self.assertEqual(selection, {"dnf": True, "apt": False, "x": False})
         self.assertEqual(warnings, ["config: select.x must be true or false. The step does not run."])
 
 
 class RewriteSelectTest(unittest.TestCase):
     def test_other_bytes_stay(self):
-        new = hm.rewrite_select(CONFIG, {"dnf": False, "rustup": True, "my step": True})
+        new = rewrite_select(CONFIG, {"dnf": False, "rustup": True, "my step": True})
         before, after = CONFIG.split("[select]")[0], CONFIG[CONFIG.index("# tmux plugins") :]
         self.assertTrue(new.startswith(before))
         self.assertTrue(new.endswith("\n" + after))
@@ -66,28 +74,28 @@ class RewriteSelectTest(unittest.TestCase):
         self.assertEqual(parsed["other"], {"key": "value"})
 
     def test_same_selection_twice(self):
-        once = hm.rewrite_select(CONFIG, {"dnf": True})
-        self.assertEqual(hm.rewrite_select(once, {"dnf": True}), once)
+        once = rewrite_select(CONFIG, {"dnf": True})
+        self.assertEqual(rewrite_select(once, {"dnf": True}), once)
 
     def test_table_at_the_end(self):
         text = "[general]\ntmux = false\n\n[select]\ndnf = true\n"
-        self.assertEqual(hm.rewrite_select(text, {"apt": True}), "[general]\ntmux = false\n\n[select]\napt = true\n")
+        self.assertEqual(rewrite_select(text, {"apt": True}), "[general]\ntmux = false\n\n[select]\napt = true\n")
 
     def test_missing_table_is_added_at_the_end(self):
         self.assertEqual(
-            hm.rewrite_select("[general]\ntmux = false\n", {"a": True}),
+            rewrite_select("[general]\ntmux = false\n", {"a": True}),
             "[general]\ntmux = false\n\n[select]\na = true\n",
         )
-        self.assertEqual(hm.rewrite_select("x = 1", {"a": True}), "x = 1\n\n[select]\na = true\n")
-        self.assertEqual(hm.rewrite_select("", {"a": False}), "[select]\na = false\n")
+        self.assertEqual(rewrite_select("x = 1", {"a": True}), "x = 1\n\n[select]\na = true\n")
+        self.assertEqual(rewrite_select("", {"a": False}), "[select]\na = false\n")
 
     def test_similar_headers_are_not_the_table(self):
         text = "[selection]\na = 1\n"
-        self.assertEqual(hm.rewrite_select(text, {"b": True}), "[selection]\na = 1\n\n[select]\nb = true\n")
+        self.assertEqual(rewrite_select(text, {"b": True}), "[selection]\na = 1\n\n[select]\nb = true\n")
 
     def test_keys_that_need_quotes(self):
         selection = {"a.b": True, 'q"uote': False, "ü": True, "tab\there": True, "\U0001f600": False}
-        self.assertEqual(tomllib.loads(hm.render_select(selection))["select"], selection)
+        self.assertEqual(tomllib.loads(render_select(selection))["select"], selection)
 
 
 class SaveSelectionTest(unittest.TestCase):
@@ -95,39 +103,63 @@ class SaveSelectionTest(unittest.TestCase):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.path = self.tmp / "hausmeister" / "config.toml"
 
+    def test_selection_that_is_no_table(self):
+        """rewrite_select only knows a [select] table. Any other form stays as
+        it is, instead of a second select that tomllib cannot read."""
+        for text in ("select = { dnf = true }\n", "select.dnf = true\n", "[select.extra]\nx = 1\n"):
+            with self.subTest(text=text):
+                write(self.path, text)
+                with self.assertRaises(CannotRewrite):
+                    save_selection(self.path, {"dnf": False})
+                self.assertEqual(self.path.read_text(), text)
+
+    def test_file_that_is_not_utf8(self):
+        write(self.path, "")
+        self.path.write_bytes(b"# caf\xe9\n")
+        with self.assertRaises(CannotRewrite):
+            save_selection(self.path, {"dnf": True})
+
+    def test_symlink_stays(self):
+        target = write(self.tmp / "dotfiles" / "config.toml", "[general]\ntmux = false\n")
+        self.path.parent.mkdir(parents=True)
+        self.path.symlink_to(target)
+        save_selection(self.path, {"dnf": True})
+        self.assertTrue(self.path.is_symlink())
+        self.assertEqual(target.read_text(), "[general]\ntmux = false\n\n[select]\ndnf = true\n")
+
     def test_new_file(self):
-        hm.save_selection(self.path, {"dnf": True})
+        save_selection(self.path, {"dnf": True})
         self.assertEqual(self.path.read_text(), "[select]\ndnf = true\n")
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o644)
 
     def test_keeps_mode_and_leaves_no_temporary_file(self):
         write(self.path, CONFIG)
         self.path.chmod(0o600)
-        hm.save_selection(self.path, {"dnf": False})
+        save_selection(self.path, {"dnf": False})
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         self.assertEqual([p.name for p in self.path.parent.iterdir()], ["config.toml"])
 
     def test_failure_keeps_the_old_file(self):
         write(self.path, CONFIG)
-        with mock.patch.object(hm.os, "replace", side_effect=OSError("disk full")), self.assertRaises(OSError):
-            hm.save_selection(self.path, {"dnf": False})
+        with mock.patch.object(os, "replace", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            save_selection(self.path, {"dnf": False})
         self.assertEqual(self.path.read_text(), CONFIG)
         self.assertEqual([p.name for p in self.path.parent.iterdir()], ["config.toml"])
 
 
 class SelectionTest(unittest.TestCase):
     def setUp(self):
-        self.steps = [step("dnf"), step("apt", hm.NOT_INSTALLED), step("rustup"), step("mine", hm.BROKEN)]
+        self.steps = [step("dnf"), step("apt", State.NOT_INSTALLED), step("rustup"), step("mine", State.BROKEN)]
 
     def test_move_is_clamped(self):
-        s = hm.Selection(self.steps, set())
+        s = Selection(self.steps, set())
         s.move(-1)
         self.assertEqual(s.cursor, 0)
         s.move(10)
         self.assertEqual((s.cursor, s.current.id), (3, "mine"))
 
     def test_toggle_all_none(self):
-        s = hm.Selection(self.steps, {"apt", "unknown"})
+        s = Selection(self.steps, {"apt", "unknown"})
         self.assertEqual(s.selected, {"apt"})
         s.toggle()
         s.toggle(2)
@@ -141,14 +173,14 @@ class SelectionTest(unittest.TestCase):
 
     def test_lines(self):
         self.steps[3].detail = "no info.toml"
-        lines = hm.Selection(self.steps, {"dnf"}).lines()
+        lines = Selection(self.steps, {"dnf"}).lines()
         self.assertTrue(lines[0].startswith("[x] dnf "))
         self.assertTrue(lines[1].startswith("[ ] apt "))
         self.assertTrue(lines[1].endswith("not installed"))
         self.assertTrue(lines[3].endswith("broken: no info.toml"))
 
     def test_no_steps(self):
-        s = hm.Selection([], set())
+        s = Selection([], set())
         s.move(1)
         s.toggle()
         self.assertIsNone(s.current)
@@ -166,8 +198,8 @@ class TextSelectTest(unittest.TestCase):
                 raise EOFError from None
 
         out = io.StringIO()
-        s = hm.Selection([step("dnf"), step("apt", hm.NOT_INSTALLED), step("rustup")], {"dnf"})
-        return hm.text_select(s, "title", read_line, out), s, out.getvalue()
+        s = Selection([step("dnf"), step("apt", State.NOT_INSTALLED), step("rustup")], {"dnf"})
+        return text_select(s, "title", read_line, out), s, out.getvalue()
 
     def test_toggle_and_save(self):
         saved, s, out = self.run_text(["1 3", "2,9 x", ""])
@@ -188,27 +220,33 @@ class TextSelectTest(unittest.TestCase):
 
 class StepsToRunTest(unittest.TestCase):
     def setUp(self):
-        self.steps = [step("dnf"), step("off", default=False), step("cargo"), step("uv"), step("apt", hm.NOT_INSTALLED)]
+        self.steps = [
+            step("dnf"),
+            step("off", default=False),
+            step("cargo"),
+            step("uv"),
+            step("apt", State.NOT_INSTALLED),
+        ]
 
     def test_without_table_the_defaults_run(self):
-        to_run, notes = hm.steps_to_run(self.steps, None)
+        to_run, notes = steps_to_run(self.steps, None)
         self.assertEqual([s.id for s in to_run], ["dnf", "cargo", "uv"])
         self.assertIn("No selection saved", notes[0])
 
     def test_selected_steps_and_new_steps(self):
-        to_run, notes = hm.steps_to_run(self.steps, {"dnf": True, "off": True, "cargo": False, "apt": True})
+        to_run, notes = steps_to_run(self.steps, {"dnf": True, "off": True, "cargo": False, "apt": True})
         self.assertEqual([s.id for s in to_run], ["dnf", "off"])
         self.assertEqual(notes, ["1 new step: uv. Run hausmeister update --config."])
-        _, notes = hm.steps_to_run(self.steps, {"dnf": True})
+        _, notes = steps_to_run(self.steps, {"dnf": True})
         self.assertEqual(notes, ["3 new steps: off, cargo, uv. Run hausmeister update --config."])
 
     def test_update_runs_only_the_selection(self):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as out:
             os_release = write(Path(tmp) / "os-release", FEDORA_44)
             with mock.patch.dict(os.environ, FAKE_OS_RELEASE=str(os_release)):
-                selection = {s.id: s.id == "ok" for s in hm.load_steps([FIXTURE_STEPS])}
+                selection = {s.id: s.id == "ok" for s in load_steps([FIXTURE_STEPS])}
                 del selection["note"]
-                code = hm.update([FIXTURE_STEPS], os_release, Path(tmp) / "x", out.fileno(), selection=selection).code
+                code = run_update([FIXTURE_STEPS], os_release, Path(tmp) / "x", out.fileno(), selection=selection).code
             out.seek(0)
             text = out.read().decode()
         self.assertEqual(code, 0)
@@ -224,22 +262,24 @@ class MainConfigTest(unittest.TestCase):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.path = self.tmp / "hausmeister" / "config.toml"
         self.enterContext(mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(self.tmp), XDG_STATE_HOME=str(self.tmp)))
-        self.enterContext(mock.patch.object(hm.os, "geteuid", return_value=1000))
+        self.enterContext(mock.patch.object(os, "geteuid", return_value=1000))
         self.enterContext(mock.patch("sys.stderr", new=io.StringIO()))
         self.stdout = self.enterContext(mock.patch("sys.stdout", new=io.StringIO()))
-        steps = [step("dnf"), step("apt", hm.NOT_INSTALLED), step("off", default=False)]
-        distro = hm.Distro("fedora", "44", "Fedora Linux 44")
-        self.enterContext(mock.patch.object(hm, "discover", return_value=(distro, steps, {})))
-        self.choose = self.enterContext(mock.patch.object(hm, "choose_steps", return_value={"dnf": False, "apt": True}))
-        self.start_tmux = self.enterContext(mock.patch.object(hm, "start_tmux", return_value=""))
-        self.self_update = self.enterContext(mock.patch.object(hm, "run_self_update", return_value=None))
-        self.enterContext(mock.patch.object(hm, "version", return_value="v0.0.0"))
-        self.update = self.enterContext(mock.patch.object(hm, "update", return_value=0))
-        self.enterContext(mock.patch.object(hm, "end_menu"))
+        steps = [step("dnf"), step("apt", State.NOT_INSTALLED), step("off", default=False)]
+        distro = Distro("fedora", "44", "Fedora Linux 44")
+        self.enterContext(mock.patch("hausmeister.cli.discover", return_value=(distro, steps, {})))
+        self.choose = self.enterContext(
+            mock.patch("hausmeister.cli.choose_steps", return_value={"dnf": False, "apt": True})
+        )
+        self.start_tmux = self.enterContext(mock.patch("hausmeister.cli.start_tmux", return_value=""))
+        self.self_update = self.enterContext(mock.patch("hausmeister.cli.run_self_update", return_value=None))
+        self.enterContext(mock.patch("hausmeister.cli.version", return_value="v0.0.0"))
+        self.update = self.enterContext(mock.patch("hausmeister.cli.run_update", return_value=0))
+        self.enterContext(mock.patch("hausmeister.cli.end_menu"))
 
     def main(self, args, tty):
-        with mock.patch.object(hm.os, "isatty", return_value=tty):
-            return hm.main(args)
+        with mock.patch.object(os, "isatty", return_value=tty):
+            return main(args)
 
     def test_config_saves_and_stops(self):
         write(self.path, "[general]\ntmux = false\n\n[select]\ndnf = true\nmoved-away = true\n")
@@ -262,6 +302,22 @@ class MainConfigTest(unittest.TestCase):
         self.assertEqual(self.choose.call_args.args[1], {"dnf"})
         self.assertEqual(tomllib.loads(self.path.read_text())["select"], {"dnf": False, "apt": True})
         self.assertEqual(self.update.call_args.kwargs["selection"], {"dnf": False, "apt": True})
+
+    def test_first_run_with_a_broken_config_still_runs(self):
+        write(self.path, "[general\ntmux = false\n")
+        self.main(["update"], tty=True)
+        self.assertEqual(self.update.call_args.kwargs["selection"], {"dnf": False, "apt": True})
+        self.assertEqual(self.path.read_text(), "[general\ntmux = false\n")
+        self.assertIn("Fix it, then run hausmeister update --config", sys.stderr.getvalue())
+
+    def test_another_run_holds_the_lock(self):
+        write(self.path, "[select]\ndnf = true\n")
+        with try_lock(run_lock_path()) as held:
+            self.assertTrue(held)
+            self.assertEqual(self.main(["update"], tty=False), 1)
+        self.update.assert_not_called()
+        self.self_update.assert_not_called()  # never change the step files under a run
+        self.assertIn("another run is in progress", sys.stderr.getvalue())
 
     def test_first_run_cancelled(self):
         self.choose.return_value = None
@@ -290,9 +346,9 @@ class CursesTest(unittest.TestCase):
             try:
                 fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
                 os.environ["TERM"] = "xterm"
-                steps = [step("dnf"), step("apt", hm.NOT_INSTALLED), step("rustup")]
-                s = hm.Selection(steps, {"dnf"})
-                saved = hm.curses_select(s, "test")
+                steps = [step("dnf"), step("apt", State.NOT_INSTALLED), step("rustup")]
+                s = Selection(steps, {"dnf"})
+                saved = curses_select(s, "test")
                 print("RESULT " + json.dumps([saved, sorted(s.selected)]), flush=True)
             finally:
                 os._exit(0)
