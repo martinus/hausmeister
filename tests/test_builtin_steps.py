@@ -1,6 +1,7 @@
 """The step check from PLAN.md, for all built-in step folders."""
 
 import dataclasses
+import datetime
 import os
 import re
 import subprocess
@@ -63,12 +64,14 @@ class BuiltinStepsTest(unittest.TestCase):
                 self.assertTrue(f"`{name}`" in text, f"{name} is missing in steps/README.md")
 
     def test_order(self):
-        """The system first, then the tools. A tool that uses another tool
-        runs after it: cargo needs the new toolchain of rustup."""
+        """The snapshot first, then the system, the tools, and the cleanup. A
+        tool that uses another tool runs after it: cargo needs the new
+        toolchain of rustup."""
         steps = load_steps([STEPS])
         ids = [s.id for s in steps]
-        self.assertEqual(ids[:4], ["apt", "dnf", "fwupd", "rpm-ostree"])
-        self.assertEqual({s.phase for s in steps[4:]}, {"tools"})
+        self.assertEqual(ids[:5], ["btrfs-snapshot", "apt", "dnf", "fwupd", "rpm-ostree"])
+        self.assertEqual(ids[-2:], ["flatpak-system-unused", "flatpak-user-unused"])
+        self.assertEqual({s.phase for s in steps[5:-2]}, {"tools"})
         for first, second in (("rustup", "cargo"), ("claude", "claude-plugins")):
             with self.subTest(first=first):
                 self.assertLess(ids.index(first), ids.index(second))
@@ -111,6 +114,59 @@ class DnfRebootTest(unittest.TestCase):
 
     def test_nothing_installed(self):
         self.assertFalse(self.run_step(""))
+
+
+class BtrfsSnapshotTest(unittest.TestCase):
+    """btrfs-snapshot/update with a fake findmnt, mount and btrfs. The top
+    level of the btrfs is a folder, and a snapshot is a folder in it."""
+
+    def run_step(self, *names):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        top = tmp / "top"
+        snapshots = top / "hausmeister-snapshots"
+        for name in names:
+            (snapshots / name).mkdir(parents=True)
+        bin_dir = tmp / "bin"
+        calls = tmp / "calls"
+        findmnt = 'case "$*" in *SOURCE*) echo /dev/fake;; *FSROOT*) echo /root;; esac\n'
+        write(bin_dir / "findmnt", f"#!/bin/sh\n{findmnt}", executable=True)
+        write(bin_dir / "mktemp", f"#!/bin/sh\necho {top}\n", executable=True)
+        for program in ("mount", "umount"):
+            write(bin_dir / program, f'#!/bin/sh\necho "{program} $*" >> {calls}\n', executable=True)
+        btrfs = 'case "$2" in snapshot) mkdir "$5";; delete) rmdir "$3";; esac\n'
+        write(bin_dir / "btrfs", f"#!/bin/sh\n{btrfs}", executable=True)
+        note = tmp / "note"
+        env = dict(os.environ, PATH=f"{bin_dir}:/usr/bin:/bin", SUDO="", HAUSMEISTER_NOTE=str(note))
+        result = subprocess.run([STEPS / "btrfs-snapshot" / "update"], env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls.read_text(), f"mount -o subvolid=5 /dev/fake {top}\numount {top}\n")
+        new = [n for n in sorted(p.name for p in snapshots.iterdir()) if n not in names]
+        self.assertEqual(len(new), 1)
+        self.assertRegex(new[0], r"^root\.\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d$")
+        return sorted(p.name for p in snapshots.iterdir() if p.name != new[0]), note.read_text()
+
+    def recent(self, days):
+        return "root." + (datetime.datetime.now() - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H-%M-%S")
+
+    def test_keeps_the_last_7_days(self):
+        old = [f"root.2020-01-0{day}T04-00-00" for day in range(1, 6)]
+        recent = [self.recent(6), self.recent(1)]
+        kept, note = self.run_step(*old, *recent)
+        self.assertEqual(kept, sorted(recent))
+        self.assertTrue(note.endswith(", 3 kept\n"), note)
+
+    def test_keeps_at_least_3(self):
+        """After a month without a run, the old snapshots are all there is."""
+        old = [f"root.2020-01-0{day}T04-00-00" for day in range(1, 6)]
+        kept, note = self.run_step(*old)
+        self.assertEqual(kept, old[3:])
+        self.assertTrue(note.endswith(", 3 kept\n"), note)
+
+    def test_deletes_only_its_own_snapshots(self):
+        others = ["home.2020-01-01T04-00-00", "root.2020-01-01", "root.before-the-upgrade", "mine"]
+        old = [f"root.2020-01-0{day}T04-00-00" for day in range(1, 6)]
+        kept, _ = self.run_step(*others, *old)
+        self.assertEqual(kept, sorted(others + old[3:]))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -uo pipefail
+# A read-only snapshot of the root subvolume, before the updates. It goes on
+# the top level of the btrfs, next to the root subvolume, into the folder
+# hausmeister-snapshots. So it does not show up under /, and a rollback is a
+# rename. This step mounts the top level for a moment to get there.
+#
+# It keeps all snapshots of the last 7 days, and always the newest 3. It
+# deletes only its own snapshots, never others.
+keep_days=7
+keep_min=3
+
+device=$(findmnt -nvo SOURCE /)
+fsroot=$(findmnt -no FSROOT /) # the root subvolume, e.g. /root
+if [[ -z $device || -z $fsroot || $fsroot == / ]]; then
+    echo "/ is not a subvolume below the top level of the btrfs" >"$HAUSMEISTER_REASON"
+    exit 1
+fi
+name=${fsroot#/}
+name=${name//\//_} # a subvolume in a folder, e.g. subvols/root
+
+top=$($SUDO mktemp -d -t hausmeister-btrfs.XXXXXX) || exit 1
+# rmdir fails, and removes nothing, while it is still mounted.
+trap '$SUDO umount "$top" 2>/dev/null; $SUDO rmdir "$top"' EXIT
+trap 'exit 130' INT TERM HUP
+$SUDO mount -o subvolid=5 "$device" "$top" || exit 1
+
+dir=$top/hausmeister-snapshots
+stamp=$(date +%Y-%m-%dT%H-%M-%S)
+$SUDO mkdir -p "$dir" || exit 1
+echo "Snapshot of $fsroot: hausmeister-snapshots/$name.$stamp"
+$SUDO btrfs subvolume snapshot -r / "$dir/$name.$stamp" || exit 1
+
+# Only names of this step: <name>.<time>. They sort by time.
+pattern='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}$'
+stamps=()
+while read -r entry; do
+    old=${entry#"$name".}
+    [[ $entry == "$name".* && $old =~ $pattern ]] && stamps+=("$old")
+done < <($SUDO find "$dir" -mindepth 1 -maxdepth 1 -name "$name.*" -printf '%f\n' | sort)
+
+cutoff=$(date -d "-$keep_days days" +%Y-%m-%dT%H-%M-%S)
+deleted=0
+for ((i = 0; i < ${#stamps[@]} - keep_min; i++)); do
+    [[ ${stamps[i]} < $cutoff ]] || break # the rest are newer
+    if ! $SUDO btrfs subvolume delete "$dir/$name.${stamps[i]}"; then
+        echo "Could not delete the old snapshot $name.${stamps[i]}" >"$HAUSMEISTER_REASON"
+        exit 1
+    fi
+    deleted=$((deleted + 1))
+done
+echo "Snapshot $name.$stamp, $((${#stamps[@]} - deleted)) kept" >"$HAUSMEISTER_NOTE"
+exit 0

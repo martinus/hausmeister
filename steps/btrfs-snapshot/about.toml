@@ -1,0 +1,4 @@
+description = "A read-only btrfs snapshot of / before the updates. Keeps the last 7 days."
+phase = "prepare"
+when_installed = "btrfs findmnt"
+sudo = true

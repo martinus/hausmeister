@@ -1,0 +1,4 @@
+description = "Removes Flatpak runtimes for all users that no app needs any more"
+phase = "cleanup"
+when_installed = "flatpak"
+sudo = true

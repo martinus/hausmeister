@@ -57,10 +57,10 @@ A run goes through four phases, in this order:
 
 | `phase` | For | Built-in steps |
 | --- | --- | --- |
-| `prepare` | What must happen before any update: a btrfs snapshot, mounting a backup disk | |
+| `prepare` | What must happen before any update: a btrfs snapshot, mounting a backup disk | `btrfs-snapshot` |
 | `system` | The system itself: the packages of the distribution, the system image, firmware | `apt`, `dnf`, `rpm-ostree`, `fwupd` |
 | `tools` | Everything you use, the default | the others |
-| `cleanup` | What comes after all updates: old kernels, caches, unused runtimes | |
+| `cleanup` | What comes after all updates: old kernels, caches, unused runtimes | `flatpak-system-unused`, `flatpak-user-unused` |
 
 Within a phase, the steps run in id order, unless `after` says otherwise. `after` only orders: if the other step is not installed, not selected or does not apply, this step still runs. Like `After=` in systemd, it does not pull the other step in.
 

@@ -72,10 +72,11 @@ flowchart LR
 ## Steps
 
 <details>
-<summary><b>19 built-in steps</b>, in run order: the system first, then your tools. A step runs only when its program is installed and it applies here.</summary>
+<summary><b>22 built-in steps</b>, in run order: a snapshot first, then the system, your tools, and the cleanup. A step runs only when its program is installed and it applies here.</summary>
 
 | Step | Runs |
 | --- | --- |
+| `btrfs-snapshot` | `sudo btrfs subvolume snapshot -r /` when `/` is on btrfs, see [Rollback](#rollback) |
 | `apt` | `sudo apt-get update`, `sudo apt-get full-upgrade -y` |
 | `dnf` | `sudo dnf upgrade --refresh -y` |
 | `fwupd` | `fwupdmgr get-updates`, only reports. You install firmware with `fwupdmgr update`. |
@@ -95,11 +96,31 @@ flowchart LR
 | `snap` | `sudo snap refresh` |
 | `tldr` | `tldr --update` |
 | `uv` | `uv tool upgrade --all` |
+| `flatpak-system-unused` | `sudo flatpak uninstall --unused --system -y` |
+| `flatpak-user-unused` | `flatpak uninstall --unused --user -y` |
 
 </details>
 
 > [!WARNING]
 > No step ever upgrades to a new release: no Fedora 44 → 45, no Ubuntu 24.04 → 26.04. You do that yourself. A step that changes `VERSION_ID` fails.
+
+## Rollback
+
+When `/` is a btrfs subvolume, like `root` on Fedora, `btrfs-snapshot` makes a read-only snapshot of it before the updates. It keeps the snapshots of the last 7 days, and always the newest 3. They are on the top level of the btrfs, next to `root`, in `hausmeister-snapshots/`, so they do not show up under `/`. The overview names the new one.
+
+To go back to a snapshot, make a new `root` from it, and reboot:
+
+```bash
+sudo mount -o subvolid=5 "$(findmnt -nvo SOURCE /)" /mnt
+sudo mv /mnt/root /mnt/root.broken
+sudo btrfs subvolume snapshot /mnt/hausmeister-snapshots/root.2026-12-01T10-15-00 /mnt/root
+sudo umount /mnt && systemctl reboot
+```
+
+After the reboot, delete the old one with `sudo btrfs subvolume delete /mnt/root.broken`, with the top level mounted again.
+
+> [!NOTE]
+> Only `/` goes back, not `/home`. `/boot` is a partition of its own on Fedora: if the update brought a new kernel, the snapshot has no modules for it. Choose the kernel before it in the boot menu. A snapshot keeps the old blocks of every file that changes in `/`, also of VM images in `/var/lib/libvirt`, for 7 days.
 
 ## Own steps
 

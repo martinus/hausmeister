@@ -8,6 +8,7 @@ Version 1 does these things:
 
 - Update the system packages on Fedora and Ubuntu, but never to a new distribution release.
 - Update a set of user tools (for example Flatpak, rustup, pipx).
+- Make a btrfs snapshot of `/` before the updates, and remove unused Flatpak runtimes after them.
 - Let you add or replace steps with your own scripts, in any language.
 - Let you select the steps in a terminal UI (`hausmeister steps --select`), and save the selection in a config file.
 - Update itself with git before each run: the core file and the built-in steps together.
@@ -17,9 +18,9 @@ Version 1 does these things:
 
 Version 1 does not do these things. They come later:
 
-- Cleanup (caches, old kernels, unused runtimes).
+- More cleanup (caches, old kernels). Version 1 only removes unused Flatpak runtimes.
 - Health checks (disk space, failed units). Version 1 only shows "Reboot needed".
-- Snapshots before the update.
+- Snapshots of `/home`, or with snapper. Version 1 only snapshots `/` on btrfs.
 - Desktop notifications.
 - Parallel steps.
 - Runs on more than one machine over SSH.
@@ -122,12 +123,13 @@ The working directory is `$HOME`.
 
 ## Built-in steps for version 1
 
-Version 1 ships 19 step folders. The `self` step is not a folder: it is part of the core and always runs first.
+Version 1 ships 22 step folders. The `self` step is not a folder: it is part of the core and always runs first.
 
 In run order. Without a `phase`, a step is in `tools`.
 
 | Step | `when_installed` | Applies when (`condition`) | `update` runs | `sudo` | `phase`, `after` |
 | --- | --- | --- | --- | --- | --- |
+| `btrfs-snapshot` | `btrfs findmnt` | `/` is a btrfs subvolume below the top level, not on Fedora Atomic | `$SUDO btrfs subvolume snapshot -r /` into `hausmeister-snapshots/` on the top level, then delete its own snapshots older than 7 days, but keep the newest 3 | yes | `prepare` |
 | `apt` | `apt-get` | always | `$SUDO apt-get update`, then `$SUDO apt-get full-upgrade -y` | yes | `system` |
 | `dnf` | `dnf` | `/run/ostree-booted` does not exist | `$SUDO dnf upgrade --refresh -y` | yes | `system` |
 | `fwupd` | `fwupdmgr` | always | `$SUDO fwupdmgr refresh --force`, then `fwupdmgr get-updates`. Only reports, installs nothing. | yes | `system` |
@@ -147,6 +149,8 @@ In run order. Without a `phase`, a step is in `tools`.
 | `snap` | `snap` | always | `$SUDO snap refresh` | yes | |
 | `tldr` | `tldr` | always | `tldr --update` | no | |
 | `uv` | `uv` | always | `uv tool upgrade --all` | no | |
+| `flatpak-system-unused` | `flatpak` | `flatpak remotes --system` is not empty | `$SUDO flatpak uninstall --unused --system -y --noninteractive` | yes | `cleanup` |
+| `flatpak-user-unused` | `flatpak` | `flatpak remotes --user` is not empty | `flatpak uninstall --unused --user -y --noninteractive` | no | `cleanup` |
 
 All steps have `preselect = true`. `fwupd` only reports firmware updates and installs nothing, so it is safe to select by default. Firmware updates can need a reboot, so you install them yourself with `fwupdmgr update` when you have time.
 
@@ -508,5 +512,7 @@ All decisions are made.
 | Same header in each step script? | Yes: `#!/usr/bin/env bash` and `set -uo pipefail`, checked by a test. No `-e`. The core does not add it. | `-u` finds typos, `pipefail` failed pipes. Steps check exit codes themselves, e.g. `fwupdmgr` returns 2 for nothing to do. A step must also run by hand and in any language, so the core cannot wrap it. |
 | Run order? | Four phases, `prepare`, `system`, `tools`, `cleanup`, and `after` within a phase. Up to v0.3.0 it was a number, `order`. | The numbers were magic, and a rule like "cargo after rustup" only lived in a test. Phases say why a step runs early or late, e.g. a snapshot before any update. `after` says what a step uses. Most steps need neither. |
 | Names of the keys? | `when_installed`, `preselect` and the file `condition`, up to v0.3.0 `needs`, `default` and `check`. `phase` and `after` like targets and `After=` in systemd. | `needs` sounded like an order between steps. `when_installed` says it is about programs, and matches the state "not installed". `check` could mean "check for updates". The old names still work, with a warning. |
+| Where do the snapshots go? | On the top level of the btrfs, next to the root subvolume, in `hausmeister-snapshots/`. `btrfs-snapshot` mounts the top level for the time of the step. | Not under `/`: `du`, backups and `locate` would walk 7 copies of the system, and after a rollback the snapshots would stay inside the old root. Next to `root`, a rollback is a rename. |
+| Does a failed snapshot stop the run? | No. Like any failed step, it shows in the overview, and the updates run. | No special rule for one phase. A broken snapshot step would otherwise block every update. |
 | License? | MIT | Short and permissive, the same as the other projects. |
 | One file for the core? | No. Up to v0.3.0 it was one file. Since then it is a package in `src/hausmeister/`, and `hausmeister.py` only starts it. | At 1900 lines, nobody could read the one file at once, and nothing kept its sections apart. Now each module has one concern, and a test checks the layers. The install and the symlink stay the same. |
