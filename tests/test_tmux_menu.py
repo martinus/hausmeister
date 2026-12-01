@@ -176,6 +176,15 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.warnings, ["config: tmux must be true or false. Using true."])
         self.assertEqual(load_config(write(self.tmp / "c.toml", 'general = "x"\n')).general, General())
 
+    def test_unknown_keys(self):
+        """A typo, or [select] from v0.7.0, gives a warning instead of being ignored without a word."""
+        config = load_config(write(self.tmp / "c.toml", "[general]\ntmuxx = false\n\n[select]\nsnap = false\n"))
+        self.assertEqual(config.general, General())
+        self.assertEqual(
+            config.warnings,
+            ["config: unknown key 'select'. Ignoring it.", "config: unknown key general.tmuxx. Ignoring it."],
+        )
+
     def test_location(self):
         old = os.environ.get("XDG_CONFIG_HOME")
         os.environ["XDG_CONFIG_HOME"] = str(self.tmp)

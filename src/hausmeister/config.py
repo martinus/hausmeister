@@ -44,9 +44,14 @@ def read_config(path: Path) -> tuple[dict[str, Any], str]:
 
 
 def read_general(config: dict[str, Any]) -> tuple[General, list[str]]:
-    """The [general] table. A value of the wrong type keeps its default."""
+    """The [general] table. A value of the wrong type keeps its default. An
+    unknown key gives a warning, e.g. a typo, or [select] of v0.7.0."""
+    warnings = [f"config: unknown key {key!r}. Ignoring it." for key in config if key != "general"]
     table = config.get("general", {})
-    general, warnings = General(), []
+    general = General()
+    if isinstance(table, dict):
+        known = {f.name for f in dataclasses.fields(General)}
+        warnings += [f"config: unknown key general.{key}. Ignoring it." for key in table if key not in known]
     for field in dataclasses.fields(General) if isinstance(table, dict) else ():
         if field.name not in table:
             continue
