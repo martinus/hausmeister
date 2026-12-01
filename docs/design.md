@@ -59,7 +59,7 @@ flowchart LR
 
 hausmeister is a git clone at a `v*` tag. Before each run it fetches, checks out the newest tag, and restarts itself
 with `os.execv`, with the same PID and arguments. One checkout changes the core and the built-in steps together, so
-they always come from the same release. Your own steps are outside the clone.
+they always come from the same release.
 
 It skips the self-update when the clone has local changes, when HEAD is on a branch or not exactly at a tag (a
 development checkout), without network (after 30 s), and with `self_update = false`. `HAUSMEISTER_UPDATED=1` in the
@@ -91,11 +91,10 @@ The window name shows the progress: `2/7 dnf`, then `done`, `1 failed` or `stopp
 
 ### Which steps run
 
-1. Load the built-in folders and yours. Your folder with the same id replaces the built-in one as a whole, not file
-   by file, so your `condition` never runs with a built-in `update` that expects something else.
+1. Load the step folders, in `steps/<NN_phase>/<id>/`.
 2. Keep the steps selected in `[select]`. A step that is not there is new and does not run. The overview names it.
 3. Check `when_installed`, then run the `condition` files, in parallel threads.
-4. Sort by phase, `prepare`, `system`, `tools`, `cleanup`, and by `after` within a phase, else by id.
+4. Sort by phase, in the order of the phase folders, and by `after` within a phase, else by id.
 
 This comes before the sudo prompt, so hausmeister asks for the password only when a step that runs needs it.
 `hausmeister steps` shows the same decisions, from the same `skip_reason()`.
@@ -212,7 +211,7 @@ not start an update.
  hausmeister · select steps · Fedora Linux 44 · saves to ~/.config/hausmeister/config.toml
 
  prepare
-       no steps
+   [x] btrfs-snapshot  A read-only btrfs snapshot of / before the updates. Keeps the last 7 days.  sudo
 
  system
    [ ] apt             not installed, missing apt-get                sudo
@@ -225,9 +224,6 @@ not start an update.
    [x] rustup          Rust toolchains
    [x] cargo           Programs installed with cargo install, with cargo-update  after rustup
 
- cleanup
-   [ ] my-backup       broken: update is not executable              own step in ~/.config/hausmeister/steps/
-
    System packages, with dnf upgrade. Stays in the current release.
  ↑↓/jk move · space toggle · a all · n none · enter save · q cancel
 ```
@@ -236,7 +232,7 @@ not start an update.
   step that does not apply, so it runs when it applies later.
 - The first run opens the list before the first update, with the steps selected that apply and have
   `preselect = true`. Without a terminal, those run, and nothing is saved.
-- A step that is not in `[select]` is new, from a new release or a new folder of yours. It does not run until you
+- A step that is not in `[select]` is new, from a new release. It does not run until you
   select it: an update never starts something you did not choose.
 - Without curses or a terminal, a numbered list takes its place.
 
@@ -253,9 +249,9 @@ stays a symlink.
 | Names of steps? | After the tool (`dnf`, `apt`), not after the distribution | A new distribution needs only new folders. No distribution variants in the files. |
 | Format of `about.toml` and the config? | TOML | In the standard library, has comments, one format for both. YAML is not in the standard library. |
 | Install and self-update? | git clone. Self-update to the newest `v*` tag. | Simpler than a download with a hash check. A rollback is a checkout of the old tag. |
-| What does the self-update change? | The whole clone: the core and the built-in steps | The core and the steps always come from the same release. Your own steps are outside the clone. |
+| What does the self-update change? | The whole clone: the core and the steps | The core and the steps always come from the same release. |
 | Self-update from tags or from `main`? | Tags | A broken commit on `main` cannot break all your machines. |
-| Own steps? | `~/.config/hausmeister/steps/<id>/` replaces the built-in folder as a whole | Your `condition` never runs with a built-in `update`. |
+| Own steps? | No. Up to v0.5.1 a folder in `~/.config/hausmeister/steps/<id>/` added a step or replaced a built-in one. Now all steps are in the clone. A new step is a pull request. | Not needed, and it cost code: a second place to load from, the rule for replacing, and the keys of old steps kept alive with warnings. The steps in the clone always match the core of the same release. |
 | After `hausmeister steps --select`, start the update? | No. Save and stop. | You run `hausmeister update` when you want it. |
 | How to choose the steps? | `hausmeister steps --select`. Up to v0.3.0 it was `update --config`, which still works, with a hint. | It does not update anything. `hausmeister steps` shows the same list, by phase and in run order, to read; `--select` adds the checkboxes. Both name the file of the selection. |
 | Options? | Only `--then` and `--select`. Everything else is in the config. No dry run. | `hausmeister steps` shows what would run. The tests cover the core, and you can run each step by hand. |
@@ -266,11 +262,12 @@ stays a symlink.
 | Reboot when nobody is there? | `--then`, an option per run, not a config setting. Not after a failure. A countdown of 30 s. | You decide each time when you can leave the machine. A failure stays on the screen. The countdown is the last chance to stop it. |
 | Keep the logs of more than one run? | The last 10, each in its own folder with the overview | After a reboot from the end menu, the overview on the screen is gone. `hausmeister log` shows it again. |
 | Config file? | One file. `hausmeister steps --select` rewrites only `[select]`. | Your comments and settings stay untouched. |
-| Name of the step's metadata file? | `about.toml`. Up to v0.3.0 it was `info.toml`, which is still read, with a warning. | Sorted by name, it comes first, before `condition` and `update`, in every locale. |
-| A `name` for each step? | No, up to v0.3.0 there was one. The folder name is the only name, and `about.toml` is optional. `name` in an own step gives a warning. | The names mostly said the id again, e.g. `dnf` and "System packages (dnf)". The `description` says what a step updates, in the selection UI where you choose. A step can be just an `update` script. |
+| Name of the step's metadata file? | `about.toml`. Up to v0.3.0 it was `info.toml`. | Sorted by name, it comes first, before `condition` and `update`, in every locale. |
+| A `name` for each step? | No, up to v0.3.0 there was one. The folder name is the only name, and `about.toml` is optional. | The names mostly said the id again, e.g. `dnf` and "System packages (dnf)". The `description` says what a step updates, in the selection UI where you choose. A step can be just an `update` script. |
 | Same header in each step script? | Yes: `#!/usr/bin/env bash` and `set -uo pipefail`, checked by a test. No `-e`. The core does not add it. | `-u` finds typos, `pipefail` failed pipes. Steps check exit codes themselves, e.g. `fwupdmgr` returns 2 for nothing to do. A step must also run by hand and in any language, so the core cannot wrap it. |
-| Run order? | Four phases, `prepare`, `system`, `tools`, `cleanup`, and `after` within a phase. Up to v0.3.0 it was a number, `order`. | The numbers were magic, and a rule like "cargo after rustup" only lived in a test. Phases say why a step runs early or late, e.g. a snapshot before any update. `after` says what a step uses. Most steps need neither. |
-| Names of the keys? | `when_installed`, `preselect` and the file `condition`, up to v0.3.0 `needs`, `default` and `check`. `phase` and `after` like targets and `After=` in systemd. | `needs` sounded like an order between steps. `when_installed` says it is about programs, and matches the state "not installed". `check` could mean "check for updates". The old names still work, with a warning. |
+| Run order? | Phases, and `after` within a phase. Up to v0.3.0 it was a number per step, `order`. | The numbers were magic, and a rule like "cargo after rustup" only lived in a test. Phases say why a step runs early or late, e.g. a snapshot before any update. `after` says what a step uses. Most steps need neither. |
+| Where is the phase of a step? | In the folder: `steps/02_system/dnf/`. The phases run in the order of the folder names. Up to v0.5.1 it was the key `phase` in `about.toml`, with a fixed list of phases in the code. | `ls steps/*` shows the run order. A new phase is a new folder, not a change of the code. The numbers are back, but only four, on folders you see, and they order phases, not steps. A test checks the names, so a typo can't hide a step. |
+| Names of the keys? | `when_installed`, `preselect` and the file `condition`, up to v0.3.0 `needs`, `default` and `check`. `after` like `After=` in systemd. | `needs` sounded like an order between steps. `when_installed` says it is about programs, and matches the state "not installed". `check` could mean "check for updates". |
 | Where do the snapshots go? | On the top level of the btrfs, next to the root subvolume, in `hausmeister-snapshots/`. `btrfs-snapshot` mounts the top level for the time of the step. | Not under `/`: `du`, backups and `locate` would walk 7 copies of the system, and after a rollback the snapshots would stay inside the old root. Next to `root`, a rollback is a rename. |
 | Does a failed snapshot stop the run? | No. Like any failed step, it shows in the overview, and the updates run. | No special rule for one phase. A broken snapshot step would otherwise block every update. |
 | License? | MIT | Short and permissive, the same as the other projects. |

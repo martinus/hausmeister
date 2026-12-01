@@ -1,33 +1,36 @@
 # Writing a step
 
-A step is a folder with a small script that updates one tool. The folder name is the name of the step. hausmeister finds the folders, runs `condition` to see if the step applies, and runs `update` in a terminal of its own.
+A step is a folder with a small script that updates one tool. The folder name is the name of the step, its id. hausmeister finds the folders, runs `condition` to see if the step applies, and runs `update` in a terminal of its own.
 
-- Built-in steps are here, in `steps/<id>/`.
-- Your own steps go in `~/.config/hausmeister/steps/<id>/`. A folder with the id of a built-in step replaces it as a whole.
+The steps are here, in a folder per phase: `steps/<NN_phase>/<id>/`, see [Order](#order).
 
 ```text
-my-backup/
-├── about.toml   # optional: what the step is, when it runs
-├── condition    # optional, executable: does the step apply here?
-└── update       # required, executable: do the update
+steps/
+├── 01_prepare/
+├── 02_system/
+├── 03_tools/
+│   └── micro/
+│       ├── about.toml   # optional: what the step is, what it needs
+│       ├── condition    # optional, executable: does the step apply here?
+│       └── update       # required, executable: do the update
+└── 04_cleanup/
 ```
 
 ## Quick start
 
-A folder with an `update` script is a complete step. Make the script executable with `chmod +x update`:
+A folder with an `update` script is a complete step. Put it in the folder of its phase, e.g. `steps/03_tools/micro/`, and make the script executable with `chmod +x update`:
 
 ```bash
 #!/usr/bin/env bash
 set -uo pipefail
-rsync -a ~/.dotfiles/ nas:/backup/dotfiles/
+micro -plugin update
 ```
 
-Add an `about.toml` to say what it updates, what it needs and when it runs:
+Add an `about.toml` to say what it updates and what it needs:
 
 ```toml
-description = "My dotfiles, copied to the NAS"
-when_installed = "rsync"
-phase = "cleanup"
+description = "Plugins of the micro editor"
+when_installed = "micro"
 ```
 
 Run `hausmeister steps --select` to select it.
@@ -40,7 +43,6 @@ Every key is optional, and so is the file.
 | --- | --- | --- |
 | `description` | string | One line: what the step updates. Shown in the selection list. |
 | `when_installed` | string | Programs that must be in `PATH`. `"a b"`: all of them. `"a \| b"`: one of them. If one is missing, the step is "not installed", and the selection list says which. |
-| `phase` | string, `"tools"` | When in the run, see [Order](#order). |
 | `after` | string | Ids of steps that run before this one, if they run at all. |
 | `sudo` | bool, `false` | `true` if `update` uses `$SUDO`. hausmeister asks for the password only when a selected step that applies has `sudo = true`. |
 | `services` | string | systemd services that download for the step, e.g. `"snapd.service"`. Their downloads count for the step. |
@@ -49,23 +51,23 @@ Every key is optional, and so is the file.
 
 An unknown key gives a warning, so a typo does not stay hidden. A wrong type makes the step "broken".
 
-The keys of v0.3.0 still work, with a warning: `needs` is now `when_installed`, `default` is now `preselect`, `name` and `order` are not used any more. `info.toml` is now `about.toml`, and `check` is now `condition`.
-
 ## Order
 
-A run goes through four phases, in this order:
+The folder of a step says its phase. A run goes through the phase folders in the order of their names:
 
-| `phase` | For | Built-in steps |
+| Folder | For | Steps |
 | --- | --- | --- |
-| `prepare` | What must happen before any update: a btrfs snapshot, mounting a backup disk | `btrfs-snapshot` |
-| `system` | The system itself: the packages of the distribution, the system image, firmware | `apt`, `dnf`, `rpm-ostree`, `fwupd` |
-| `tools` | Everything you use, the default | the others |
-| `cleanup` | What comes after all updates: old kernels, caches, unused runtimes | `flatpak-system-unused`, `flatpak-user-unused` |
+| `01_prepare` | What must happen before any update: a btrfs snapshot, mounting a backup disk | `btrfs-snapshot` |
+| `02_system` | The system itself: the packages of the distribution, the system image, firmware | `apt`, `dnf`, `rpm-ostree`, `fwupd` |
+| `03_tools` | Everything you use | the others |
+| `04_cleanup` | What comes after all updates: old kernels, caches, unused runtimes | `flatpak-system-unused`, `flatpak-user-unused` |
+
+A phase folder is two digits, `_`, and the name of the phase in lower case. A folder with another name is no phase, and its steps don't run: a test checks the names. A new phase is a new folder: renumber the others so that it comes in the right place. A step id is unique over all phases, because `[select]` and `after` only know the id.
 
 Within a phase, the steps run in id order, unless `after` says otherwise. `after` only orders: if the other step is not installed, not selected or does not apply, this step still runs. Like `After=` in systemd, it does not pull the other step in.
 
 ```toml
-# steps/cargo/about.toml: the new toolchain first
+# steps/03_tools/cargo/about.toml: the new toolchain first
 after = "rustup"
 ```
 
@@ -87,7 +89,7 @@ Optional. Without it, the step applies when `when_installed` is met.
 - **Exit code 0** means success, anything else is a failure. A failure doesn't stop the other steps.
 - **Output** goes to a terminal, so progress bars work. The last lines of a failed step show up in the overview, and the full output goes to `<step>.log` of the run.
 - **stdin** is the terminal of hausmeister, so a prompt works. Better to ask for nothing: you may not be there.
-- **Handle the special cases of your tool.** E.g. `fwupdmgr` returns 2 for "nothing to do": `fwupd/update` turns that into 0.
+- **Handle the special cases of your tool.** E.g. `fwupdmgr` returns 2 for "nothing to do": `02_system/fwupd/update` turns that into 0.
 
 It can tell hausmeister more by writing to these files:
 
@@ -131,6 +133,6 @@ export HAUSMEISTER_REASON=/tmp/reason HAUSMEISTER_NOTE=/tmp/note HAUSMEISTER_REB
 ./condition && ./update; echo "exit code $?"
 ```
 
-## A new built-in step
+## A new step
 
-Besides the folder, add a row to the steps table in the [main README](../README.md), in run order. Then run `python3 -m unittest discover -s tests` and `shellcheck steps/*/condition steps/*/update`.
+Besides the folder, add a row to the steps table in the [main README](../README.md), in run order. Then run `scripts/check.sh`: the tests, and shellcheck for the scripts.

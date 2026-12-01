@@ -6,6 +6,6 @@ cd "$(dirname "$0")/.."
 ruff check .
 ruff format --check .
 mypy
-grep -l '^#!/usr/bin/env bash' steps/*/* scripts/* tests/fixtures/*/*/* | xargs shellcheck
+grep -l '^#!/usr/bin/env bash' steps/*/*/* scripts/* tests/fixtures/*/*/*/* | xargs shellcheck
 python3 -m unittest discover -s tests
 echo "All checks passed."

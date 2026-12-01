@@ -172,17 +172,13 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(s.result(), {"dnf": True, "apt": False, "rustup": True, "mine": False})
 
     def test_rows_by_phase_like_steps(self):
-        self.steps[0].description = "System packages"
-        self.steps[0].phase = "system"
+        self.steps[0] = step("dnf", phase="02_system", description="System packages")
         self.steps[2].after = "dnf"
         self.steps[3].detail = "update is not executable"
         rows = Selection(self.steps, {"dnf"}).rows()
         self.assertEqual(
             [(row.text, row.look, row.index) for row in rows],
             [
-                ("prepare", Look.PHASE, None),
-                ("    no steps", Look.OFF, None),
-                ("", Look.OFF, None),
                 ("system", Look.PHASE, None),
                 ("[x] dnf             System packages", Look.STEP, 0),
                 ("", Look.OFF, None),
@@ -190,9 +186,6 @@ class SelectionTest(unittest.TestCase):
                 ("[ ] apt             not installed, missing apt-get", Look.OFF, 1),
                 ("[ ] rustup                                            after dnf", Look.STEP, 2),
                 ("[ ] mine            broken: update is not executable", Look.BROKEN, 3),
-                ("", Look.OFF, None),
-                ("cleanup", Look.PHASE, None),
-                ("    no steps", Look.OFF, None),
             ],
         )
 
@@ -273,9 +266,9 @@ class StepsToRunTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as out:
             os_release = write(Path(tmp) / "os-release", FEDORA_44)
             with mock.patch.dict(os.environ, FAKE_OS_RELEASE=str(os_release)):
-                selection = {s.id: s.id == "ok" for s in load_steps([FIXTURE_STEPS])}
+                selection = {s.id: s.id == "ok" for s in load_steps(FIXTURE_STEPS)}
                 del selection["note"]
-                code = run_update([FIXTURE_STEPS], os_release, Path(tmp) / "x", out.fileno(), selection=selection).code
+                code = run_update(FIXTURE_STEPS, os_release, Path(tmp) / "x", out.fileno(), selection=selection).code
             out.seek(0)
             text = out.read().decode()
         self.assertEqual(code, 0)

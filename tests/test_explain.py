@@ -3,7 +3,6 @@
 import io
 import os
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from support import DISTRO, fake_step
@@ -11,7 +10,7 @@ from support import DISTRO, fake_step
 from hausmeister.cli import main
 from hausmeister.config import config_path
 from hausmeister.explain import render_steps, skip_reason
-from hausmeister.steps import State, Step
+from hausmeister.steps import State
 from hausmeister.term import DIM, GREEN, RED, YELLOW
 
 step = fake_step
@@ -39,11 +38,10 @@ class SkipReasonTest(unittest.TestCase):
 
 class RenderStepsTest(unittest.TestCase):
     def steps(self):
-        own = Step(id="snapshot", path=Path.home() / "own" / "snapshot", state=State.INSTALLED, phase="prepare")
         return [
-            own,
-            step("dnf", phase="system", sudo=True),
-            step("apt", State.NOT_INSTALLED, phase="system", sudo=True, detail="missing apt-get"),
+            step("snapshot", phase="01_prepare"),
+            step("dnf", phase="02_system", sudo=True),
+            step("apt", State.NOT_INSTALLED, phase="02_system", sudo=True, detail="missing apt-get"),
             step("rustup"),
             step("cargo", after="rustup"),
             step("uv"),
@@ -60,7 +58,7 @@ class RenderStepsTest(unittest.TestCase):
                     " The selection is in ~/config.toml.",
                     "",
                     " prepare",
-                    "    1  snapshot        runs                              own step in ~/own/",
+                    "    1  snapshot        runs",
                     "",
                     " system",
                     "    2  dnf             runs                              sudo",
@@ -71,9 +69,6 @@ class RenderStepsTest(unittest.TestCase):
                     "    4  cargo           runs                              after rustup",
                     "    –  uv              new, not selected yet",
                     "    –  mine            broken: update is not executable",
-                    "",
-                    " cleanup",
-                    "        no steps",
                     "",
                     " Choose the steps with: hausmeister steps --select",
                     "",

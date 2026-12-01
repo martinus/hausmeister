@@ -1,3 +1,2 @@
 description = "Removes Flatpak runtimes installed with --user that no app needs any more"
-phase = "cleanup"
 when_installed = "flatpak"

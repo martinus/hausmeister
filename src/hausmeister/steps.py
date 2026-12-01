@@ -1,6 +1,9 @@
 """The step folders: the contract with about.toml, condition and update, loading
 the folders, and finding out which steps apply on this machine.
 
+steps/ has a folder NN_name per phase, and in it a folder per step. The phases
+run in the order of their folder names.
+
 steps/README.md describes the contract. A new key in about.toml is a new
 field in About. A new variable for the steps goes into base_env(), or for update only
 into runner.py.
@@ -16,16 +19,15 @@ import signal
 import subprocess
 import tomllib
 from pathlib import Path
-from typing import Any
 
 from hausmeister.distro import Distro
-from hausmeister.system import TYPE_NAMES, config_dir, is_executable_file
+from hausmeister.system import TYPE_NAMES, is_executable_file
 
 CONTRACT = 1
 CHECK_TIMEOUT = 5.0
 ABOUT = "about.toml"  # sorts before condition and update
 CONDITION = "condition"
-PHASES = ("prepare", "system", "tools", "cleanup")  # in run order
+PHASE_FOLDER = re.compile(r"\d\d_([a-z][a-z0-9-]*)")  # 02_system: the phase system
 
 
 class State(enum.StrEnum):
@@ -54,7 +56,6 @@ class About:
 
     description: str = ""  # what it updates, shown in the selection list
     when_installed: str = ""  # programs in PATH. "a b": all of them, "a | b": one of them
-    phase: str = "tools"  # one of PHASES
     after: str = ""  # ids of steps that run before this one, if they run at all
     sudo: bool = False
     services: str = ""  # systemd services that download for the step, e.g. "rpm-ostreed.service"
@@ -63,18 +64,6 @@ class About:
 
 
 ABOUT_KEYS: dict[str, type] = {field.name: field.type for field in dataclasses.fields(About)}  # type: ignore[misc]
-# Step folders of v0.3.0 and before still work, with a warning: migrate()
-# and current_name(). To drop them, delete these and the two functions.
-OLD_NAMES = {ABOUT: "info.toml", CONDITION: "check"}
-RENAMED_KEYS = {"needs": "when_installed", "default": "preselect"}
-
-
-def phase_from_order(order: object) -> str:
-    """The phase for the order of a step of v0.3.0: the system package
-    managers had 10, a step before them runs in prepare, one at the end in cleanup."""
-    if type(order) is not int:
-        return "tools"
-    return "prepare" if order < 10 else "system" if order == 10 else "cleanup" if order > 90 else "tools"
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -87,7 +76,6 @@ class Step(About):
     warnings: list[str] = dataclasses.field(default_factory=list)
     state: State | None = None  # from evaluate()
     detail: str = ""  # why the step does not apply
-    condition_name: str = CONDITION  # "check" in an old step
 
     @property
     def update(self) -> Path:
@@ -95,113 +83,96 @@ class Step(About):
 
     @property
     def condition(self) -> Path:
-        return self.path / self.condition_name
+        return self.path / CONDITION
 
+    @property
+    def phase_folder(self) -> str:
+        """02_system. The names of the phase folders give the run order."""
+        return self.path.parent.name
 
-def user_steps_dir() -> Path:
-    return config_dir() / "steps"
+    @property
+    def phase(self) -> str:
+        """system, from the phase folder 02_system."""
+        return self.phase_folder.partition("_")[2]
 
 
 def load_step(path: Path) -> Step:
     """Load one step folder. Problems go into step.broken, never raise."""
     step = Step(id=path.name, path=path)
-    name = current_name(path, ABOUT, step.warnings)
-    step.condition_name = current_name(path, CONDITION, step.warnings)
     try:
-        with (path / name).open("rb") as f:
+        with (path / ABOUT).open("rb") as f:
             about = tomllib.load(f)
     except FileNotFoundError:
         about = {}  # all defaults
     except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
-        step.broken = f"{name}: {e}"
+        step.broken = f"{ABOUT}: {e}"
         return step
 
-    about, warnings = migrate(about, name)
-    step.warnings += warnings
     for key, value in about.items():
         expected = ABOUT_KEYS.get(key)
         if expected is None:
-            step.warnings.append(f"unknown key {key!r} in {name}")
+            step.warnings.append(f"unknown key {key!r} in {ABOUT}")
             continue
         # type() and not isinstance(): in Python, True is also an int.
         if type(value) is not expected:
-            step.broken = f"{name}: {key} must be {TYPE_NAMES[expected]}"
+            step.broken = f"{ABOUT}: {key} must be {TYPE_NAMES[expected]}"
             return step
         setattr(step, key, value)
 
-    if step.phase not in PHASES:
-        step.broken = f"{name}: phase must be one of {', '.join(PHASES)}"
-        step.phase = "tools"  # where it shows, broken
-    elif step.contract != CONTRACT:
+    if step.contract != CONTRACT:
         step.broken = f"unknown contract {step.contract}, this hausmeister knows contract {CONTRACT}"
     elif not step.update.exists():
         step.broken = "no update file"
     elif not is_executable_file(step.update):
         step.broken = "update is not executable"
     elif step.condition.exists() and not is_executable_file(step.condition):
-        step.broken = f"{step.condition_name} is not executable"
+        step.broken = f"{CONDITION} is not executable"
     return step
 
 
-def current_name(path: Path, name: str, warnings: list[str]) -> str:
-    """The name of a file of the step folder, or its old name in an old step."""
-    old = OLD_NAMES[name]
-    if not (path / name).exists() and (path / old).exists():
-        warnings.append(f"rename {old} to {name}, the old name will stop working")
-        return old
-    return name
+def load_steps(root: Path) -> list[Step]:
+    """Load the steps of all phase folders in root, in run order. Other
+    entries of root, like README.md, are not phases."""
+    steps: list[Step] = []
+    for phase_dir in folders(root.absolute()):  # condition and update run in the home folder
+        if PHASE_FOLDER.fullmatch(phase_dir.name):
+            steps += map(load_step, folders(phase_dir))
+    return run_order(steps)
 
 
-def migrate(about: dict[str, Any], name: str) -> tuple[dict[str, Any], list[str]]:
-    """The keys of v0.3.0 and before as the keys of now, with a warning each."""
-    about, warnings = dict(about), []
-    if "order" in about:
-        about.setdefault("phase", phase_from_order(about.pop("order")))
-        warnings.append(f"{name}: order is not used any more, this step runs in phase {about['phase']}")
-    if about.pop("name", None) is not None:
-        warnings.append(f"{name}: name is not used any more: the folder name is the name of the step")
-    for old, new in RENAMED_KEYS.items():
-        if old in about:
-            about.setdefault(new, about.pop(old))
-            warnings.append(f"{name}: {old} is now called {new}")
-    return about, warnings
+def folders(path: Path) -> list[Path]:
+    """The folders in path, sorted by name, without hidden ones. Empty if there is no such folder."""
+    try:
+        return sorted(p for p in path.iterdir() if p.is_dir() and not p.name.startswith("."))
+    except OSError:
+        return []
 
 
-def load_steps(dirs: list[Path]) -> list[Step]:
-    """Load the step folders of all dirs. A folder in a later dir replaces a
-    folder with the same id in an earlier dir as a whole."""
-    steps: dict[str, Step] = {}
-    for d in dirs:
-        try:
-            entries = sorted(d.absolute().iterdir())  # condition and update run in the home folder
-        except OSError:
-            continue
-        for entry in entries:
-            if entry.name.startswith(".") or not entry.is_dir():
-                continue
-            steps[entry.name] = load_step(entry)
-    return run_order(list(steps.values()))
+def by_phase(steps: list[Step]) -> list[tuple[str, list[Step]]]:
+    """The phases in run order, each with its steps in the order of steps."""
+    phase_folders = sorted({s.phase_folder for s in steps})
+    return [(f.partition("_")[2], [s for s in steps if s.phase_folder == f]) for f in phase_folders]
 
 
 def run_order(steps: list[Step]) -> list[Step]:
     """The phases in their order. Within a phase, each step comes after the
     steps in its `after`, and otherwise in id order. An `after` that cannot
     hold gives a warning. The steps of a cycle are broken."""
-    rank = {phase: i for i, phase in enumerate(PHASES)}
-    phase_of = {s.id: rank[s.phase] for s in steps}  # load_step makes a wrong phase tools
+    phases = by_phase(steps)
+    phase_of = {s.id: i for i, (_, in_phase) in enumerate(phases) for s in in_phase}
     before: dict[str, set[str]] = {s.id: set() for s in steps}  # step: the steps that must come first
     for step in steps:
         for other in step.after.split():
             if other not in phase_of:
                 step.warnings.append(f"after: there is no step {other!r}")
             elif phase_of[other] > phase_of[step.id]:
-                step.warnings.append(f"after: {other} runs in a later phase, {PHASES[phase_of[other]]}")
+                step.warnings.append(f"after: {other} runs in a later phase, {phases[phase_of[other]][0]}")
             elif phase_of[other] == phase_of[step.id] and other != step.id:
                 before[step.id].add(other)
     by_id = {s.id: s for s in steps}
     ordered: list[Step] = []
-    for phase in range(len(PHASES)):
-        waiting = {s.id for s in steps if phase_of[s.id] == phase}
+    for _, in_phase in phases:
+        waiting = {s.id for s in in_phase}
         while waiting:
             if ready := min((i for i in waiting if not before[i] & waiting), default=None):
                 waiting.remove(ready)  # one at a time, so that ties go in id order

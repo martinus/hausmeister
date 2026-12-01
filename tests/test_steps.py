@@ -4,7 +4,7 @@ import time
 import unittest
 from pathlib import Path
 
-from support import env_with_path, make_step, write
+from support import TOOLS, env_with_path, make_step, write
 
 from hausmeister.steps import CHECK_TIMEOUT, State, evaluate, load_step, load_steps, missing_needs, parse_needs
 
@@ -40,49 +40,15 @@ class LoadStepTest(unittest.TestCase):
 
     def test_all_keys(self):
         info = (
-            'description = "D"\nwhen_installed = "a b"\nphase = "prepare"\nafter = "x y"\nsudo = true\n'
+            'description = "D"\nwhen_installed = "a b"\nafter = "x y"\nsudo = true\n'
             'services = "s.service"\npreselect = false\ncontract = 1\n'
         )
         step = self.load(info=info)
         self.assertEqual(step.broken, "")
         self.assertEqual(step.warnings, [])
         self.assertEqual(
-            (step.description, step.when_installed, step.phase, step.after, step.sudo, step.services, step.preselect),
-            ("D", "a b", "prepare", "x y", True, "s.service", False),
-        )
-
-    def test_keys_of_old_steps(self):
-        """Own steps of v0.3.0 and before keep working, with a warning for each old key."""
-        step = self.load(info='needs = "a"\ndefault = false\norder = 10\n')
-        self.assertEqual((step.broken, step.when_installed, step.preselect, step.phase), ("", "a", False, "system"))
-        self.assertEqual(
-            step.warnings,
-            [
-                "about.toml: order is not used any more, this step runs in phase system",
-                "about.toml: needs is now called when_installed",
-                "about.toml: default is now called preselect",
-            ],
-        )
-
-    def test_old_order_keeps_its_place(self):
-        """A snapshot with order 1 still runs before the system packages."""
-        cases = [("1", "prepare"), ("10", "system"), ("50", "tools"), ("95", "cleanup"), ('"x"', "tools")]
-        cases.append(('1\nphase = "cleanup"', "cleanup"))  # an own phase wins
-        for i, (order, phase) in enumerate(cases):
-            with self.subTest(order=order):
-                self.assertEqual(load_step(make_step(self.tmp / str(i), "s", info=f"order = {order}\n")).phase, phase)
-
-    def test_old_condition_name(self):
-        folder = make_step(self.tmp, "s", info=None)
-        write(folder / "check", "#!/bin/sh\nexit 0\n", executable=True)
-        step = load_step(folder)
-        self.assertEqual(step.condition, folder / "check")
-        self.assertEqual(step.warnings, ["rename check to condition, the old name will stop working"])
-
-    def test_unknown_phase(self):
-        self.assertEqual(
-            self.load(info='phase = "later"\n').broken,
-            "about.toml: phase must be one of prepare, system, tools, cleanup",
+            (step.description, step.when_installed, step.after, step.sudo, step.services, step.preselect),
+            ("D", "a b", "x y", True, "s.service", False),
         )
 
     def test_no_about_file(self):
@@ -92,13 +58,6 @@ class LoadStepTest(unittest.TestCase):
 
     def test_wrong_toml(self):
         self.assertTrue(self.load(info="description = \n").broken.startswith("about.toml: "))
-
-    def test_name_is_not_used_any_more(self):
-        step = self.load(info='name = "Old title"\n')
-        self.assertEqual(step.broken, "")
-        self.assertEqual(
-            step.warnings, ["about.toml: name is not used any more: the folder name is the name of the step"]
-        )
 
     def test_wrong_type(self):
         self.assertEqual(
@@ -124,14 +83,6 @@ class LoadStepTest(unittest.TestCase):
         (folder / "condition").chmod(0o644)
         self.assertEqual(load_step(folder).broken, "condition is not executable")
 
-    def test_old_name_still_works(self):
-        """Own steps of v0.3.0 and before have info.toml."""
-        folder = make_step(self.tmp, "s", info=None)
-        write(folder / "info.toml", 'description = "Old"\nsudo = "yes"\n')
-        step = load_step(folder)
-        self.assertEqual(step.warnings, ["rename info.toml to about.toml, the old name will stop working"])
-        self.assertEqual(step.broken, "info.toml: sudo must be true or false")
-
     def test_unknown_key_warns(self):
         step = self.load(info='description = "N"\nsudoo = true\n')
         self.assertEqual(step.broken, "")
@@ -143,32 +94,48 @@ class LoadStepsTest(unittest.TestCase):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
     def order(self, **steps):
-        """steps: id -> about.toml. Returns the ids in run order, and the steps."""
+        """steps: id -> about.toml, in the phase folder TOOLS, or id ->
+        (phase folder, about.toml). Returns the ids in run order, and the steps."""
         folder = self.tmp / "steps"
         for step_id, about in steps.items():
-            make_step(folder, step_id, info=about)
-        loaded = load_steps([folder])
+            phase, about = about if isinstance(about, tuple) else (TOOLS, about)
+            make_step(folder, step_id, info=about, phase=phase)
+        loaded = load_steps(folder)
         return [s.id for s in loaded], {s.id: s for s in loaded}
 
     def test_phases_then_id(self):
-        ids, _ = self.order(
-            b="", a="", c='phase = "system"\n', z='phase = "prepare"\n', y='phase = "cleanup"\n', x='phase = "system"\n'
+        ids, steps = self.order(
+            b="", a="", c=("02_system", ""), z=("01_prepare", ""), y=("04_cleanup", ""), x=("02_system", "")
         )
         self.assertEqual(ids, ["z", "c", "x", "a", "b", "y"])
+        self.assertEqual([steps[i].phase for i in ids], ["prepare", "system", "system", "tools", "tools", "cleanup"])
+
+    def test_phase_folders_by_name(self):
+        """The number orders the phases, not a list in the code: a new phase is a new folder."""
+        ids, steps = self.order(a=("10_later", ""), b=("05_soon", ""), c=("07_backup", ""))
+        self.assertEqual(ids, ["b", "c", "a"])
+        self.assertEqual(steps["c"].phase, "backup")
 
     def test_relative_folder(self):
         """condition and update run in the home folder, so their paths are absolute."""
         make_step(self.tmp / "steps", "a")
         with contextlib.chdir(self.tmp):
-            [step] = load_steps([Path("steps")])
+            [step] = load_steps(Path("steps"))
         self.assertTrue(step.update.is_absolute())
 
     def test_not_steps(self):
         folder = self.tmp / "steps"
         make_step(folder, "a")
-        write(folder / "README", "not a step")
+        write(folder / "README.md", "not a phase")
+        write(folder / "03_tools" / "README", "not a step")
         make_step(folder, ".hidden")
-        self.assertEqual([s.id for s in load_steps([folder])], ["a"])
+        make_step(folder, "b", phase="tools")  # no number: not a phase
+        make_step(folder, "c", phase="3_tools")
+        make_step(folder, "d", phase="03_Tools")
+        self.assertEqual([s.id for s in load_steps(folder)], ["a"])
+
+    def test_missing_folder(self):
+        self.assertEqual(load_steps(self.tmp / "missing"), [])
 
     def test_after(self):
         ids, steps = self.order(a='after = "c"\n', b="", c='after = "d"\n', d="")
@@ -176,11 +143,11 @@ class LoadStepsTest(unittest.TestCase):
         self.assertEqual([s.warnings for s in steps.values()], [[], [], [], []])
 
     def test_after_an_earlier_phase_holds_anyway(self):
-        ids, steps = self.order(a='after = "z"\n', z='phase = "system"\n')
+        ids, steps = self.order(a='after = "z"\n', z=("02_system", ""))
         self.assertEqual((ids, steps["a"].warnings), (["z", "a"], []))
 
     def test_after_that_cannot_hold(self):
-        ids, steps = self.order(a='phase = "system"\nafter = "b missing"\n', b="")
+        ids, steps = self.order(a=("02_system", 'after = "b missing"\n'), b="")
         self.assertEqual(ids, ["a", "b"])
         self.assertEqual(
             steps["a"].warnings, ["after: b runs in a later phase, tools", "after: there is no step 'missing'"]
@@ -197,17 +164,6 @@ class LoadStepsTest(unittest.TestCase):
         ids, steps = self.order(a='after = "b"\n', b='after = "a"\n', e='after = "a"\n', f="")
         self.assertEqual(ids, ["f", "a", "b", "e"])
         self.assertEqual([steps[i].broken for i in "abef"], ["after: a cycle with b", "after: a cycle with a", "", ""])
-
-    def test_own_folder_replaces_builtin_as_a_whole(self):
-        builtin, own = self.tmp / "builtin", self.tmp / "own"
-        make_step(builtin, "x", info='description = "Built-in"\n', condition="exit 0\n")
-        make_step(own, "x", info='description = "Own"\n')
-        make_step(builtin, "y")
-        steps = {s.id: s for s in load_steps([builtin, own, self.tmp / "missing"])}
-        self.assertEqual(steps["x"].description, "Own")
-        self.assertEqual(steps["x"].path, own / "x")
-        self.assertFalse(steps["x"].condition.exists())  # the built-in condition does not come along
-        self.assertEqual(steps["y"].path, builtin / "y")
 
 
 class NeedsTest(unittest.TestCase):
@@ -236,18 +192,18 @@ class EvaluateTest(unittest.TestCase):
         self.steps_dir = self.tmp / "steps"
 
     def evaluate(self, timeout=CHECK_TIMEOUT):
-        steps = load_steps([self.steps_dir])
+        steps = load_steps(self.steps_dir)
         evaluate(steps, env_with_path(f"{self.bin}:/usr/bin:/bin"), timeout)
         return {s.id: s for s in steps}
 
     def test_states(self):
-        make_step(self.steps_dir, "no-check", info='description = "N"\nneeds = "tool"\n')
+        make_step(self.steps_dir, "no-check", info='description = "N"\nwhen_installed = "tool"\n')
         make_step(self.steps_dir, "check-0", condition="exit 0\n")
         make_step(self.steps_dir, "check-1", condition="exit 1\n")
         make_step(
             self.steps_dir,
             "missing",
-            info='description = "N"\nneeds = "tool hausmeister-test-missing"\n',
+            info='description = "N"\nwhen_installed = "tool hausmeister-test-missing"\n',
             condition="exit 0\n",
         )
         make_step(self.steps_dir, "broken", info="sudo = 1\n")

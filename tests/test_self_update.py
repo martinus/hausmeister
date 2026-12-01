@@ -56,8 +56,12 @@ class GitTestCase(unittest.TestCase):
         for release in versions:
             for name, text in (tree(release) if tree else {"hausmeister.py": f"# {release}\n"}).items():
                 write(work / name, text)
-            write(work / "steps" / "marker" / "about.toml", 'description = "Marker"\n')
-            write(work / "steps" / "marker" / "update", f'#!/bin/sh\necho "step {release}"\n', executable=True)
+            write(work / "steps" / "03_tools" / "marker" / "about.toml", 'description = "Marker"\n')
+            write(
+                work / "steps" / "03_tools" / "marker" / "update",
+                f'#!/bin/sh\necho "step {release}"\n',
+                executable=True,
+            )
             git(work, "add", "-A")
             git(work, "commit", "-q", "-m", release)
             git(work, "tag", release)
@@ -90,7 +94,7 @@ class SelfUpdateTest(GitTestCase):
             self.self_update(clone)
         self.assertEqual(describe(clone), "v0.2.0")
         self.assertEqual(script.read_text(), "# v0.2.0\n")
-        self.assertIn("step v0.2.0", (clone / "steps" / "marker" / "update").read_text())
+        self.assertIn("step v0.2.0", (clone / "steps" / "03_tools" / "marker" / "update").read_text())
         self.assertEqual(self.calls, [(sys.executable, [sys.executable, str(script), "update"])])
         self.assertEqual(os.environ["HAUSMEISTER_UPDATED"], "1")
         result = SelfUpdate.decode(os.environ["HAUSMEISTER_SELF"])
@@ -223,7 +227,7 @@ class VersionTest(GitTestCase):
     def test_run_shows_the_version(self):
         with tempfile.TemporaryFile() as out:
             os_release = write(self.tmp / "os-release", 'NAME="Fedora Linux"\nID=fedora\nVERSION_ID=44\n')
-            run_update([self.tmp / "none"], os_release, self.tmp / "x", out.fileno(), running_version="v0.1.0")
+            run_update(self.tmp / "none", os_release, self.tmp / "x", out.fileno(), running_version="v0.1.0")
             out.seek(0)
             text = out.read().decode()
         self.assertTrue(text.startswith("hausmeister v0.1.0 · Fedora Linux 44\n"), text)
@@ -268,7 +272,7 @@ class OverviewSelfTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as out:
             os_release = write(Path(tmp) / "os-release", "ID=fedora\nVERSION_ID=44\n")
             code = run_update(
-                [Path(tmp) / "none"], os_release, Path(tmp) / "x", out.fileno(), self_result=self_result
+                Path(tmp) / "none", os_release, Path(tmp) / "x", out.fileno(), self_result=self_result
             ).code
             out.seek(0)
             return code, out.read().decode()

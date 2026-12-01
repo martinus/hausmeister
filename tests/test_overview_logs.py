@@ -48,7 +48,7 @@ class RunnerLogsTest(unittest.TestCase):
         self.os_release = write(self.tmp / "os-release", FEDORA_44)
         self.enterContext(mock.patch.dict(os.environ, FAKE_OS_RELEASE=str(self.os_release)))
         self.out = self.enterContext(tempfile.TemporaryFile())
-        self.steps = {s.id: s for s in load_steps([FIXTURE_STEPS])}
+        self.steps = {s.id: s for s in load_steps(FIXTURE_STEPS)}
         self.logs = self.tmp / "run"
         self.logs.mkdir()
 

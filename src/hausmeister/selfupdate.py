@@ -94,9 +94,7 @@ def self_update(script: Path, argv: list[str], exec_fn: ExecFn) -> SelfUpdate:
         if status.returncode != 0:
             return result(Status.SKIPPED, f"not a git clone: {first_error(status)}")
         if status.stdout.strip():
-            return result(
-                Status.SKIPPED, "local changes in the clone. Own steps belong in ~/.config/hausmeister/steps/"
-            )
+            return result(Status.SKIPPED, "local changes in the clone")
         # On a branch, also at a tagged commit, or not exactly at a v* tag: you develop here.
         on_branch = git(repo, "symbolic-ref", "-q", "HEAD").returncode == 0
         describe = git(repo, "describe", "--tags", "--exact-match", "--match", "v*", "HEAD")

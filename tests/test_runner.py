@@ -35,7 +35,7 @@ class RunnerTest(unittest.TestCase):
         self.os_release = write(self.tmp / "os-release", FEDORA_44)
         self.enterContext(mock.patch.dict(os.environ, FAKE_OS_RELEASE=str(self.os_release)))
         self.out = self.enterContext(tempfile.TemporaryFile())
-        self.all_steps = {s.id: s for s in load_steps([FIXTURE_STEPS])}
+        self.all_steps = {s.id: s for s in load_steps(FIXTURE_STEPS)}
 
     def run_steps(self, *ids):
         steps = [self.all_steps[i] for i in ids]
@@ -105,7 +105,7 @@ class RunnerTest(unittest.TestCase):
         out = self.output().replace("\r\n", "\n")
         self.assertIn("SUDO=sudo -n\n", out)
         self.assertIn("DISTRO=fedora\nVERSION_ID=44\n", out)
-        self.assertIn(f"STEP_DIR={FIXTURE_STEPS / 'env'}\n", out)
+        self.assertIn(f"STEP_DIR={self.all_steps['env'].path}\n", out)
         self.assertIn(f"PWD={Path.home()}\n", out)
         self.assertIn("stdout is a terminal\n", out)
 
@@ -152,19 +152,17 @@ class RunnerTest(unittest.TestCase):
         results, _ = self.runner().run_steps([step])
         self.assertEqual((results[0].status, results[0].exit_code), ("FAILED", 127))
 
-    def ctrl_c_step(self, step_id, presses, exit_code, order):
+    def ctrl_c_step(self, step_id, presses, exit_code):
         """A step that presses Ctrl-C: it sends SIGINT to hausmeister, its parent.
         The pause keeps two signals apart: the kernel merges a signal that comes
         while the same one is still pending, as no human double press would."""
         kills = "".join("kill -INT $PPID\nsleep 0.3\n" for _ in range(presses))
-        return make_step(
-            self.tmp / "steps", step_id, f'description = "{step_id}"\norder = {order}\n', kills + f"exit {exit_code}\n"
-        )
+        return make_step(self.tmp / "steps", step_id, f'description = "{step_id}"\n', kills + f"exit {exit_code}\n")
 
     def ctrl_c_run(self, *specs):
-        for order, (step_id, presses, exit_code) in enumerate(specs):
-            self.ctrl_c_step(step_id, presses, exit_code, order)
-        return self.runner().run_steps(load_steps([self.tmp / "steps"]))
+        for step_id, presses, exit_code in specs:
+            self.ctrl_c_step(step_id, presses, exit_code)
+        return self.runner().run_steps(load_steps(self.tmp / "steps"))
 
     def test_ctrl_c_cancels_the_step(self):
         results, stopped = self.ctrl_c_run(("a", 1, 130), ("b", 0, 0))
@@ -205,7 +203,7 @@ class RunnerTest(unittest.TestCase):
         self.enterContext(mock.patch("hausmeister.runner.AFTER_EXIT", 0.1))
         self.addCleanup(lambda: os.kill(int(pid_file.read_text()), signal.SIGKILL))
         start = time.monotonic()
-        results, _ = self.runner().run_steps(load_steps([self.tmp / "steps"]))
+        results, _ = self.runner().run_steps(load_steps(self.tmp / "steps"))
         self.assertEqual(results[0].status, "ok")
         self.assertLess(time.monotonic() - start, 5)
 
@@ -323,17 +321,15 @@ class UpdateCommandTest(unittest.TestCase):
         self.out = self.enterContext(tempfile.TemporaryFile())
         self.enterContext(mock.patch("sys.stderr", new=self.enterContext(tempfile.TemporaryFile(mode="w+"))))
 
-    def update(self, *dirs):
-        code = run_update(list(dirs), self.os_release, self.tmp / "no-ostree-booted", self.out.fileno()).code
+    def update(self, steps_dir):
+        code = run_update(steps_dir, self.os_release, self.tmp / "no-ostree-booted", self.out.fileno()).code
         self.out.seek(0)
         return code, self.out.read().decode()
 
     def test_all_ok(self):
-        own = self.tmp / "own"
-        (own / "ok").mkdir(parents=True)
-        write(own / "ok" / "about.toml", 'description = "Off by default"\ndefault = false\n')
-        write(own / "ok" / "update", "#!/bin/sh\nexit 1\n", executable=True)
-        code, out = self.update(self.tmp / "builtin", own)
+        steps = self.tmp / "steps"
+        make_step(steps, "ok", info='description = "Off by default"\npreselect = false\n', update="exit 1\n")
+        code, out = self.update(steps)
         self.assertEqual(code, 0)
         self.assertIn(" No step applies on this machine.", out)
 
@@ -347,13 +343,12 @@ class UpdateCommandTest(unittest.TestCase):
     def test_title(self):
         titles = []
         steps = self.tmp / "steps"
-        for i, step_id in enumerate(("a", "b"), 1):
-            write(steps / step_id / "about.toml", f'description = "{step_id}"\norder = {i}\n')
-            write(steps / step_id / "update", "#!/bin/sh\nexit 0\n", executable=True)
-        run_update([steps], self.os_release, self.tmp / "x", self.out.fileno(), title=titles.append)
+        make_step(steps, "a")
+        make_step(steps, "b")
+        run_update(steps, self.os_release, self.tmp / "x", self.out.fileno(), title=titles.append)
         self.assertEqual(titles, ["1/2 a", "2/2 b", "done"])
         titles.clear()
-        run_update([FIXTURE_STEPS], self.os_release, self.tmp / "x", self.out.fileno(), title=titles.append)
+        run_update(FIXTURE_STEPS, self.os_release, self.tmp / "x", self.out.fileno(), title=titles.append)
         self.assertRegex(titles[-1], r"^\d+ failed$")
 
     def test_ctrl_c_after_the_last_step(self):
@@ -365,7 +360,7 @@ class UpdateCommandTest(unittest.TestCase):
 
         steps = self.tmp / "steps"
         make_step(steps, "a")
-        run_update([steps], self.os_release, self.tmp / "x", self.out.fileno(), title=title)
+        run_update(steps, self.os_release, self.tmp / "x", self.out.fileno(), title=title)
         self.out.seek(0)
         self.assertIn(" ok        a ", self.out.read().decode())
 
