@@ -182,7 +182,7 @@ class UpdateWithDownloadsTest(unittest.TestCase):
 
     def update(self, steps):
         with tempfile.TemporaryFile() as out:
-            run_update([steps], self.os_release, self.tmp / "x", out.fileno())
+            run_update(steps, self.os_release, self.tmp / "x", out.fileno())
             out.seek(0)
             return out.read().decode()
 
@@ -208,8 +208,8 @@ class UpdateWithDownloadsTest(unittest.TestCase):
 
     def test_step_that_cannot_start(self):
         steps = self.tmp / "steps"
-        make_step(steps, "bad", info='description = "Bad"\nsudo = true\n', update=None)
-        write(steps / "bad" / "update", "#!/nonexistent/interpreter\n", executable=True)
+        bad = make_step(steps, "bad", info='description = "Bad"\nsudo = true\n', update=None)
+        write(bad / "update", "#!/nonexistent/interpreter\n", executable=True)
         text = self.update(steps)
         # sh says why: bash exits with 126 for a bad interpreter, dash with 127.
         self.assertRegex(text, r"✘ bad · exit code 12[67]\n")

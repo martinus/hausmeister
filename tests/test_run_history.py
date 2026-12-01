@@ -93,7 +93,7 @@ class UpdateHistoryTest(unittest.TestCase):
 
     def update(self, steps_dir, **kwargs):
         with tempfile.TemporaryFile() as out:
-            code = run_update([steps_dir], self.os_release, self.tmp / "no-ostree", out.fileno(), **kwargs).code
+            code = run_update(steps_dir, self.os_release, self.tmp / "no-ostree", out.fileno(), **kwargs).code
             out.seek(0)
             return code, out.read().decode()
 
@@ -111,11 +111,11 @@ class UpdateHistoryTest(unittest.TestCase):
 
     def test_overview_while_a_step_runs(self):
         steps = self.tmp / "steps"
-        make_step(steps, "a", info='description = "A"\norder = 1\n')
+        make_step(steps, "a", info='description = "A"\n')
         make_step(
             steps,
             "b",
-            info='description = "B"\norder = 2\n',
+            info='description = "B"\n',
             update='cat "$RUNS/last/overview.txt" "$RUNS/last/summary.txt"\n',
         )
         self.update(steps, runs_dir=self.runs)
@@ -129,7 +129,7 @@ class UpdateHistoryTest(unittest.TestCase):
         steps = self.tmp / "steps"
         make_step(steps, "a")
         with tempfile.TemporaryFile() as out:
-            end = run_update([steps], self.os_release, self.tmp / "no-ostree", out.fileno(), runs_dir=self.runs)
+            end = run_update(steps, self.os_release, self.tmp / "no-ostree", out.fileno(), runs_dir=self.runs)
         end.note("Reboot at 04:23 (from the menu).", "reboot at 04:23")
         overview = (self.runs / "last" / "overview.txt").read_text()
         self.assertIn("\n Reboot at 04:23 (from the menu).\n", overview)

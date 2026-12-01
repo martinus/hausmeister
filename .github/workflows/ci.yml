@@ -38,4 +38,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck all bash files of the steps and scripts
-        run: grep -l '^#!/usr/bin/env bash' steps/*/* scripts/* tests/fixtures/*/*/* | xargs shellcheck
+        run: grep -l '^#!/usr/bin/env bash' steps/*/*/* scripts/* tests/fixtures/*/*/*/* | xargs shellcheck

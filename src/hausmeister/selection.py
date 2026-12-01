@@ -12,8 +12,8 @@ import sys
 from collections.abc import Callable
 from typing import TextIO
 
-from hausmeister.explain import by_phase, gap, skip_reason, tags, widths
-from hausmeister.steps import State, Step
+from hausmeister.explain import gap, skip_reason, tags, widths
+from hausmeister.steps import State, Step, by_phase
 
 UI_KEYS = " ↑↓/jk move · space toggle · a all · n none · enter save · q cancel"
 
@@ -87,8 +87,6 @@ class Selection:
             if rows:
                 rows.append(Row("", Look.OFF))  # an empty line between the phases, as in hausmeister steps
             rows.append(Row(phase, Look.PHASE))
-            if not in_phase:
-                rows.append(Row("    no steps", Look.OFF))
             for s in in_phase:
                 box = "x" if s.id in self.selected else " "
                 text = texts[s.id]

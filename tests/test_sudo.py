@@ -82,10 +82,10 @@ class UpdateWithSudoTest(unittest.TestCase):
     def sudo_calls(self):
         return self.log.read_text().splitlines() if self.log.exists() else []
 
-    def update(self, *dirs, keys=None):
+    def update(self, steps_dir, keys=None):
         keys = iter(keys) if keys is not None else None
         ask = (lambda: next(keys)) if keys is not None else None
-        code = run_update(list(dirs), self.os_release, self.tmp / "no-ostree-booted", self.out.fileno(), ask=ask).code
+        code = run_update(steps_dir, self.os_release, self.tmp / "no-ostree-booted", self.out.fileno(), ask=ask).code
         self.out.seek(0)
         return code, self.out.read().decode()
 
@@ -138,9 +138,9 @@ class UpdateWithSudoTest(unittest.TestCase):
 
     def test_no_prompt_for_sudo_step_that_does_not_apply(self):
         steps = self.tmp / "steps"
-        make_step(steps, "absent", info='description = "N"\nsudo = true\nneeds = "hausmeister-test-missing"\n')
+        make_step(steps, "absent", info='description = "N"\nsudo = true\nwhen_installed = "hausmeister-test-missing"\n')
         make_step(steps, "unused", info='description = "N"\nsudo = true\n', condition="exit 1\n")
-        make_step(steps, "off", info='description = "N"\nsudo = true\ndefault = false\n')
+        make_step(steps, "off", info='description = "N"\nsudo = true\npreselect = false\n')
         make_step(steps, "user")
         code, _ = self.update(steps)
         self.assertEqual(code, 0)

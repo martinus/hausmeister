@@ -30,6 +30,7 @@ from hausmeister.system import BUILTIN_STEPS  # noqa: E402
 
 DISTRO = Distro("fedora", "44", "Fedora Linux 44")
 FIXTURE_STEPS = Path(__file__).resolve().parent / "fixtures" / "steps"
+TOOLS = "03_tools"  # the phase folder of the test steps
 
 FEDORA_44 = 'NAME="Fedora Linux"\nVERSION="44 (Workstation Edition)"\nID=fedora\nVERSION_ID=44\n'
 
@@ -48,8 +49,10 @@ def make_step(
     info: str | None = 'description = "Test"\n',
     update: str | None = "exit 0\n",
     condition: str | None = None,
+    phase: str = TOOLS,
 ) -> Path:
-    folder = root / step_id
+    """A step folder in the phase folder root/phase."""
+    folder = root / phase / step_id
     folder.mkdir(parents=True)
     if info is not None:
         write(folder / "about.toml", info)
@@ -60,10 +63,10 @@ def make_step(
     return folder
 
 
-def fake_step(step_id: str, state=None, **kwargs):
-    """A built-in step that was not loaded from a folder. Default: it applies here."""
-
-    return Step(id=step_id, path=BUILTIN_STEPS / step_id, state=state or State.INSTALLED, **kwargs)
+def fake_step(step_id: str, state=None, phase: str = TOOLS, **kwargs):
+    """A step that was not loaded from a folder. Default: it applies here.
+    phase is the phase folder, its path says the phase."""
+    return Step(id=step_id, path=BUILTIN_STEPS / phase / step_id, state=state or State.INSTALLED, **kwargs)
 
 
 def env_with_path(path: str) -> dict[str, str]:

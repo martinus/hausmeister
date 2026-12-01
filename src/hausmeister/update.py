@@ -25,13 +25,13 @@ from hausmeister.term import use_colours
 
 
 def discover(
-    steps_dirs: list[Path], os_release: Path = OS_RELEASE, ostree_booted: Path = OSTREE_BOOTED
+    steps_dir: Path, os_release: Path = OS_RELEASE, ostree_booted: Path = OSTREE_BOOTED
 ) -> tuple[Distro, list[Step], dict[str, str]]:
     """Detect the distribution, load the steps and find their state."""
     distro = detect_distro(os_release, ostree_booted)
     if distro.id not in KNOWN_DISTROS:
         warn(f"unknown distribution {distro.id!r}. Only the steps that apply run.")
-    steps = load_steps(steps_dirs)
+    steps = load_steps(steps_dir)
     for step in steps:
         for message in step.warnings:
             warn(f"{step.id}: {message}")
@@ -93,7 +93,7 @@ def self_line(self_result: SelfUpdate) -> Result:
 
 
 def run_update(
-    steps_dirs: list[Path],
+    steps_dir: Path,
     os_release: Path = OS_RELEASE,
     ostree_booted: Path = OSTREE_BOOTED,
     out_fd: int = 1,
@@ -109,7 +109,7 @@ def run_update(
     "2/7 dnf", and at the end "done". ask() reads a key when you are at the
     terminal, see get_sudo()."""
     show = title or (lambda text: None)
-    distro, steps, env = discover(steps_dirs, os_release, ostree_booted)
+    distro, steps, env = discover(steps_dir, os_release, ostree_booted)
     write_all(out_fd, f"{product(running_version)} · {distro.name}\n")
 
     started = datetime.datetime.now()

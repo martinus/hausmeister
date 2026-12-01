@@ -12,7 +12,7 @@ from pathlib import Path
 
 from support import ROOT, write
 
-from hausmeister.steps import About, load_step, load_steps
+from hausmeister.steps import PHASE_FOLDER, About, folders, load_steps
 from hausmeister.system import is_executable_file
 
 STEPS = ROOT / "steps"
@@ -22,16 +22,31 @@ FORBIDDEN = ("system-upgrade", "offline-upgrade", "rpm-ostree rebase", "do-relea
 
 class BuiltinStepsTest(unittest.TestCase):
     def folders(self):
-        folders = sorted(p for p in STEPS.iterdir() if p.is_dir())  # README.md is no step
-        self.assertTrue(folders)
-        return folders
+        """The step folders, in their phase folders. README.md is no step."""
+        found = [step.path for step in load_steps(STEPS)]
+        self.assertTrue(found)
+        return found
+
+    def test_phase_folders(self):
+        """Each folder in steps/ is a phase, or load_steps() would skip it
+        without a word. Each phase name and each step id comes once: two
+        folders of one phase would run as one, at the place of the first,
+        and [select] and after know only the id."""
+        for folder in folders(STEPS):
+            with self.subTest(phase=folder.name):
+                self.assertTrue(PHASE_FOLDER.fullmatch(folder.name))
+        steps = load_steps(STEPS)
+        phases = {(s.phase_folder, s.phase) for s in steps}
+        self.assertEqual(len(phases), len({phase for _, phase in phases}), "a phase name is in two folders")
+        ids = [step.name for phase in folders(STEPS) for step in folders(phase)]
+        self.assertEqual(len(ids), len(set(ids)), "a step id is in two phases")
 
     def test_each_step_is_valid(self):
-        for folder in self.folders():
-            with self.subTest(step=folder.name):
+        for step in load_steps(STEPS):
+            folder = step.path
+            with self.subTest(step=step.id):
                 with (folder / "about.toml").open("rb") as f:
                     self.assertIsInstance(tomllib.load(f).get("description"), str)  # for the selection list
-                step = load_step(folder)
                 self.assertEqual(step.broken, "")
                 self.assertEqual(step.warnings, [])
                 self.assertTrue(is_executable_file(folder / "update"))
@@ -39,7 +54,7 @@ class BuiltinStepsTest(unittest.TestCase):
                     self.assertTrue(is_executable_file(folder / "condition"))
 
     def test_only_the_files_of_the_contract(self):
-        """about.toml, condition and update. A leftover info.toml or check would only warn."""
+        """about.toml, condition and update, nothing else."""
         for folder in self.folders():
             with self.subTest(step=folder.name):
                 self.assertLessEqual({p.name for p in folder.iterdir()}, {"about.toml", "condition", "update"})
@@ -48,7 +63,7 @@ class BuiltinStepsTest(unittest.TestCase):
         """Each script starts the same way: -u finds a typo in a variable, and
         pipefail makes a failed command in a pipe fail the step. No -e: steps
         look at exit codes themselves, e.g. fwupdmgr returns 2 for nothing to do."""
-        for path in sorted(STEPS.glob("*/*")):
+        for path in sorted(STEPS.glob("*/*/*")):
             if path.name in ("condition", "update"):
                 with self.subTest(file=str(path.relative_to(ROOT))):
                     self.assertEqual(path.read_text().splitlines()[:2], ["#!/usr/bin/env bash", "set -uo pipefail"])
@@ -67,7 +82,7 @@ class BuiltinStepsTest(unittest.TestCase):
         """The snapshot first, then the system, the tools, and the cleanup. A
         tool that uses another tool runs after it: cargo needs the new
         toolchain of rustup."""
-        steps = load_steps([STEPS])
+        steps = load_steps(STEPS)
         ids = [s.id for s in steps]
         self.assertEqual(ids[:5], ["btrfs-snapshot", "apt", "dnf", "fwupd", "rpm-ostree"])
         self.assertEqual(ids[-2:], ["flatpak-system-unused", "flatpak-user-unused"])
@@ -79,7 +94,7 @@ class BuiltinStepsTest(unittest.TestCase):
     def test_readme_lists_all_steps_in_run_order(self):
         rows = re.findall(r"^\| `([a-z0-9-]+)` \|", (ROOT / "README.md").read_text(), re.M)
         steps_table = [r for r in rows if r in {p.name for p in self.folders()}]
-        self.assertEqual(steps_table, [s.id for s in load_steps([STEPS])])
+        self.assertEqual(steps_table, [s.id for s in load_steps(STEPS)])
 
     def test_no_release_upgrade(self):
         for folder in self.folders():
@@ -101,7 +116,7 @@ class DnfRebootTest(unittest.TestCase):
         write(bin_dir / "rpm", f"#!/bin/sh\nprintf '{rpm_output}'\n", executable=True)
         reboot = tmp / "reboot"
         env = dict(os.environ, PATH=f"{bin_dir}:/usr/bin:/bin", SUDO="", HAUSMEISTER_REBOOT=str(reboot))
-        result = subprocess.run([STEPS / "dnf" / "update"], env=env, capture_output=True, text=True)
+        result = subprocess.run([STEPS / "02_system" / "dnf" / "update"], env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((tmp / "calls").read_text(), "dnf upgrade --refresh -y\n")  # no needs-restarting
         return reboot.exists()
@@ -138,7 +153,9 @@ class BtrfsSnapshotTest(unittest.TestCase):
         write(bin_dir / "btrfs", f"#!/bin/sh\n{btrfs}", executable=True)
         note = tmp / "note"
         env = dict(os.environ, PATH=f"{bin_dir}:/usr/bin:/bin", SUDO="", HAUSMEISTER_NOTE=str(note))
-        result = subprocess.run([STEPS / "btrfs-snapshot" / "update"], env=env, capture_output=True, text=True)
+        result = subprocess.run(
+            [STEPS / "01_prepare" / "btrfs-snapshot" / "update"], env=env, capture_output=True, text=True
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(calls.read_text(), f"mount -o subvolid=5 /dev/fake {top}\numount {top}\n")
         self.assertNotIn(str(top), result.stdout)  # it is gone after the step

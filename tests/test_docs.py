@@ -11,7 +11,7 @@ from hausmeister.overview import RunInfo, render_overview
 from hausmeister.power import MENU
 from hausmeister.runner import Result
 from hausmeister.selection import UI_KEYS, Look, Selection
-from hausmeister.steps import State, Step, load_steps
+from hausmeister.steps import State, load_steps
 from hausmeister.system import BUILTIN_STEPS
 
 LOG = str(Path.home() / ".local/state/hausmeister/runs/{}/rustup.log")
@@ -74,19 +74,15 @@ class DocsTest(unittest.TestCase):
         self.assertEqual(block(ROOT / "docs" / "design.md", first), expected)
 
     def test_design_selection_list(self):
-        builtin = {s.id: s for s in load_steps([BUILTIN_STEPS])}
+        builtin = {s.id: s for s in load_steps(BUILTIN_STEPS)}
         states = {"apt": State.NOT_INSTALLED, "flatpak-user": State.NOT_IN_USE}
         steps = []
-        for step_id in ("apt", "dnf", "fwupd", "flatpak-system", "flatpak-user", "rustup", "cargo"):
+        for step_id in ("btrfs-snapshot", "apt", "dnf", "fwupd", "flatpak-system", "flatpak-user", "rustup", "cargo"):
             builtin[step_id].state = states.get(step_id, State.INSTALLED)
             builtin[step_id].detail = "missing apt-get" if step_id == "apt" else ""
             steps.append(builtin[step_id])
-        own = Path.home() / ".config/hausmeister/steps/my-backup"
-        steps.append(
-            Step(id="my-backup", path=own, state=State.BROKEN, detail="update is not executable", phase="cleanup")
-        )
-        selection = Selection(steps, {"dnf", "fwupd", "flatpak-system", "rustup", "cargo"})
-        selection.cursor = 1
+        selection = Selection(steps, {"btrfs-snapshot", "dnf", "fwupd", "flatpak-system", "rustup", "cargo"})
+        selection.cursor = 2
         title = " hausmeister · select steps · Fedora Linux 44 · saves to ~/.config/hausmeister/config.toml"
         lines = [title, ""]
         for row in selection.rows():  # as curses_select draws them

@@ -27,8 +27,8 @@ time into tests, scripts and lines here, and leaves the repository ready for `/c
 hausmeister.py          the launcher. Its path is fixed: the symlink in ~/.local/bin, tmux and the
                         self-update of older versions start it. It only calls cli.main.
 src/hausmeister/        the core, one module per concern, in layers (table below)
-steps/<id>/             the built-in steps: about.toml, update, optional condition. steps/README.md is the
-                        contract for step authors
+steps/NN_phase/<id>/    the steps, in a folder per phase: about.toml, update, optional condition.
+                        steps/README.md is the contract for step authors
 tests/test_*.py         unittest. tests/support.py puts src/ on sys.path
 tests/fixtures/         small sample steps for the tests. No test runs a real package manager.
 ```
@@ -43,7 +43,7 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | `system.py` | Paths of the clone and the XDG folders, `warn`, `write_all`, `write_atomic`, `run_quiet` | all |
 | `term.py` | Colours, cbreak mode, reading keys | `test_tmux_menu`, `test_then` |
 | `distro.py` | `/etc/os-release`, `VERSION_ID`, Fedora Atomic | `test_distro` |
-| `steps.py` | The step contract: `About` (about.toml keys), `Step`, `State`, `Status`, loading, `when_installed`, conditions, the run order (`phase`, `after`), `base_env` | `test_steps`, `test_builtin_steps` |
+| `steps.py` | The step contract: `About` (about.toml keys), `Step`, `State`, `Status`, loading, `when_installed`, conditions, the run order (phase folders, `after`), `base_env` | `test_steps`, `test_builtin_steps` |
 | `explain.py` | `hausmeister steps`: the run order, and `skip_reason()`, the one place that decides if a step runs | `test_explain` |
 | `config.py` | config.toml: `General` (the `[general]` settings), `[select]`, the rewrite of `[select]` | `test_config_select`, `test_tmux_menu` |
 | `selfupdate.py` | git fetch and checkout of the newest `v*` tag, restart with `exec` | `test_self_update` |
@@ -62,7 +62,7 @@ Lowest layer first. A module imports only modules above it in this table. The or
 
 | You want to | Change |
 | --- | --- |
-| Update one more tool | Only a new folder `steps/<id>/`, see [steps/README.md](steps/README.md). Add a row to the steps table in README.md, in run order (a test checks it). The core knows nothing about specific tools. |
+| Update one more tool | Only a new folder `steps/<NN_phase>/<id>/`, see [steps/README.md](steps/README.md). Add a row to the steps table in README.md, in run order (a test checks it). The core knows nothing about specific tools. |
 | Add a key to about.toml | A field in `About` in `steps.py`. Loading and type checks follow from it. A row in steps/README.md (a test checks it). |
 | Give the steps a new variable | `base_env()` in `steps.py` for condition and update, `Runner.run_step()` for update only. A row in steps/README.md (a test checks it). |
 | Add a `[general]` setting | A field in `General` in `config.py`, then use `config.general.<name>` in `cli.py`. The config section of README.md. |

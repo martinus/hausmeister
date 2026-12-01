@@ -25,16 +25,11 @@ from hausmeister.history import run_lock_path, runs_dir_path, show_log
 from hausmeister.power import THEN_CHOICES, RunEnd, end_menu, no_note, power, run_then, systemctl, systemctl_unattended
 from hausmeister.selection import choose_steps, initial_selection
 from hausmeister.selfupdate import SELF_VAR, UPDATED_VAR, RestartFailed, SelfUpdate, self_update, version
-from hausmeister.steps import Status, user_steps_dir
+from hausmeister.steps import Status
 from hausmeister.system import BUILTIN_STEPS, SCRIPT, short_path, try_lock, warn
 from hausmeister.term import cbreak, key_within, read_key, use_colours
 from hausmeister.tmux import show_run_in_progress, start_tmux, tmux_window_name
 from hausmeister.update import discover, run_update
-
-
-def steps_dirs() -> list[Path]:
-    """The built-in steps, then yours: a folder of yours replaces one of them."""
-    return [BUILTIN_STEPS, user_steps_dir()]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -80,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
 def steps_command() -> int:
     """hausmeister steps: what hausmeister update would run, and in which order. Changes nothing."""
     path, config = read_config()
-    distro, steps, _ = discover(steps_dirs())
+    distro, steps, _ = discover(BUILTIN_STEPS)
     print(render_steps(steps, config.selection, distro.name, short_path(path), use_colours(1, os.environ)), end="")
     return 0
 
@@ -88,7 +83,7 @@ def steps_command() -> int:
 def select_and_save(path: Path, selection: dict[str, bool] | None, title_prefix: str) -> dict[str, bool] | None:
     """Show the selection UI and save the result. None if cancelled. If it
     cannot be saved, it still holds for this run."""
-    distro, steps, _ = discover(steps_dirs())
+    distro, steps, _ = discover(BUILTIN_STEPS)
     title = f"{title_prefix} · {distro.name} · saves to {short_path(path)}"
     chosen = choose_steps(steps, initial_selection(steps, selection), title, os.isatty(0))
     if chosen is None:
@@ -174,7 +169,7 @@ def update_command(args: argparse.Namespace, argv: list[str]) -> int:
                 print("Nothing saved, nothing updated. Run hausmeister update again to choose the steps.")
         if selection is not None or not interactive:
             end = run_update(
-                steps_dirs(),
+                BUILTIN_STEPS,
                 runs_dir=runs_dir_path(),
                 selection=selection,
                 self_result=self_result,

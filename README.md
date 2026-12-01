@@ -122,18 +122,23 @@ After the reboot, delete the old one with `sudo btrfs subvolume delete /mnt/root
 > [!NOTE]
 > Only `/` goes back, not `/home`. `/boot` is a partition of its own on Fedora: if the update brought a new kernel, the snapshot has no modules for it. Choose the kernel before it in the boot menu. A snapshot keeps the old blocks of every file that changes in `/`, also of VM images in `/var/lib/libvirt`, for 7 days.
 
-## Own steps
+## A new step
 
-A step is a folder with an `update` script, in any language. The folder name is its name. Put yours in `~/.config/hausmeister/steps/<id>/`. A folder with the id of a built-in step replaces it.
+A step is a folder with an `update` script, in any language. The folder name is its name. The steps are in this repository, in a folder per phase. The phases run in the order of the folder names:
 
 ```text
-my-backup/
-├── about.toml   # optional: when_installed = "rsync", phase = "cleanup"
-├── condition    # optional: exit code 0 means the step applies here
-└── update       # exit code 0 means success
+steps/
+├── 01_prepare/
+├── 02_system/
+├── 03_tools/
+│   └── micro/
+│       ├── about.toml   # optional: when_installed = "micro"
+│       ├── condition    # optional: exit code 0 means the step applies here
+│       └── update       # exit code 0 means success
+└── 04_cleanup/
 ```
 
-[steps/README.md](steps/README.md) shows how to write one: the keys of `about.toml`, the variables a step gets, and what it can tell the overview.
+A tool that is missing is welcome as a pull request. [steps/README.md](steps/README.md) shows how to write a step: the keys of `about.toml`, the variables a step gets, and what it can tell the overview.
 
 ## Config
 

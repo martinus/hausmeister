@@ -7,8 +7,7 @@ like overview.py.
 A new reason why a step does not run goes into skip_reason().
 """
 
-from hausmeister.steps import PHASES, State, Step
-from hausmeister.system import BUILTIN_STEPS, short_path
+from hausmeister.steps import State, Step, by_phase
 from hausmeister.term import BOLD, DIM, GREEN, RED, YELLOW, paint
 
 
@@ -37,22 +36,15 @@ def reason_colour(step: Step) -> str:
 
 
 def tags(step: Step, running: list[str]) -> list[str]:
-    """after, sudo and own step. after names the steps that do not run: the
+    """after and sudo. after names the steps that do not run: the
     step still runs, `after` only orders."""
     found = [f"after {other}" + ("" if other in running else ", which does not run") for other in step.after.split()]
     if step.sudo:
         found.append("sudo")
-    if not step.path.is_relative_to(BUILTIN_STEPS):
-        found.append(f"own step in {short_path(step.path.parent)}/")
     return found
 
 
 # The layout that hausmeister steps and its --select list share.
-
-
-def by_phase(steps: list[Step]) -> list[tuple[str, list[Step]]]:
-    """All phases in run order, with their steps, also when there are none."""
-    return [(phase, [s for s in steps if s.phase == phase]) for phase in PHASES]
 
 
 def widths(steps: list[Step], texts: list[str]) -> tuple[int, int]:
@@ -83,8 +75,6 @@ def render_steps(
     out = [f" {heading}", f" {source}", ""]
     for phase, in_phase in by_phase(steps):
         out.append(f" {paint(phase, BOLD, colours)}")
-        if not in_phase:
-            out.append(paint("        no steps", DIM, colours))
         for step in in_phase:
             if reason := reasons[step.id]:
                 head = paint(" –", DIM, colours) + "  " + paint(step.id.ljust(id_width), DIM, colours)
