@@ -304,13 +304,12 @@ class MainConfigTest(unittest.TestCase):
             return main(args)
 
     def test_config_saves_and_stops(self):
-        write(self.path, "[general]\ntmux = false\n\n[select]\ndnf = true\nmoved-away = true\n")
+        """A step that a release removed goes out of [select]."""
+        write(self.path, "[general]\ntmux = false\n\n[select]\ndnf = true\nremoved = true\n")
         self.assertEqual(self.main(["steps", "--select"], tty=True), 0)
-        self.assertEqual(self.choose.call_args.args[1], {"dnf", "moved-away"})
+        self.assertEqual(self.choose.call_args.args[1], {"dnf", "removed"})
         self.assertIn(" · saves to ", self.choose.call_args.args[2])  # the title names the file
-        self.assertEqual(
-            self.path.read_text(), "[general]\ntmux = false\n\n[select]\ndnf = false\napt = true\nmoved-away = true\n"
-        )
+        self.assertEqual(self.path.read_text(), "[general]\ntmux = false\n\n[select]\ndnf = false\napt = true\n")
         self.update.assert_not_called()
         self.start_tmux.assert_not_called()
 
@@ -319,12 +318,6 @@ class MainConfigTest(unittest.TestCase):
         self.assertEqual(self.main(["steps", "--select"], tty=True), 0)
         self.assertFalse(self.path.exists())
         self.assertRegex(self.stdout.getvalue(), r"Nothing saved, .*config\.toml is as it was\.")
-
-    def test_old_update_config_still_works(self):
-        self.assertEqual(self.main(["update", "--config"], tty=True), 0)
-        self.assertIn("Saved the selection in ", self.stdout.getvalue())
-        self.assertIn("update --config is now: hausmeister steps --select", sys.stderr.getvalue())
-        self.update.assert_not_called()
 
     def test_config_refuses_root(self):
         with mock.patch.object(os, "geteuid", return_value=0):

@@ -23,7 +23,6 @@ from pathlib import Path
 from hausmeister.distro import Distro
 from hausmeister.system import TYPE_NAMES, is_executable_file
 
-CONTRACT = 1
 CHECK_TIMEOUT = 5.0
 ABOUT = "about.toml"  # sorts before condition and update
 CONDITION = "condition"
@@ -60,7 +59,6 @@ class About:
     sudo: bool = False
     services: str = ""  # systemd services that download for the step, e.g. "rpm-ostreed.service"
     preselect: bool = True  # selected on the first run, if it applies
-    contract: int = CONTRACT
 
 
 ABOUT_KEYS: dict[str, type] = {field.name: field.type for field in dataclasses.fields(About)}  # type: ignore[misc]
@@ -119,9 +117,7 @@ def load_step(path: Path) -> Step:
             return step
         setattr(step, key, value)
 
-    if step.contract != CONTRACT:
-        step.broken = f"unknown contract {step.contract}, this hausmeister knows contract {CONTRACT}"
-    elif not step.update.exists():
+    if not step.update.exists():
         step.broken = "no update file"
     elif not is_executable_file(step.update):
         step.broken = "update is not executable"
@@ -157,7 +153,8 @@ def by_phase(steps: list[Step]) -> list[tuple[str, list[Step]]]:
 def run_order(steps: list[Step]) -> list[Step]:
     """The phases in their order. Within a phase, each step comes after the
     steps in its `after`, and otherwise in id order. An `after` that cannot
-    hold gives a warning. The steps of a cycle are broken."""
+    hold gives a warning. A cycle makes the steps that are left in its phase
+    broken: test_builtin_steps finds it before a release."""
     phases = by_phase(steps)
     phase_of = {s.id: i for i, (_, in_phase) in enumerate(phases) for s in in_phase}
     before: dict[str, set[str]] = {s.id: set() for s in steps}  # step: the steps that must come first
@@ -178,27 +175,12 @@ def run_order(steps: list[Step]) -> list[Step]:
                 waiting.remove(ready)  # one at a time, so that ties go in id order
                 ordered.append(by_id[ready])
                 continue
-            # Nothing is ready: some steps wait for each other in a circle. Only
-            # they are broken. A step that waits for one of them runs after all.
-            reach = {i: reachable(i, before, waiting) for i in waiting}
-            on_circle = sorted(i for i in waiting if i in reach[i])
-            for step_id in on_circle:
-                circle = sorted(j for j in reach[step_id] if step_id in reach[j] and j != step_id)
-                by_id[step_id].broken = by_id[step_id].broken or f"after: a cycle with {', '.join(circle)}"
+            # Nothing is ready: the steps that are left wait for each other in a circle.
+            for step_id in sorted(waiting):
+                by_id[step_id].broken = by_id[step_id].broken or f"after: a cycle in {', '.join(sorted(waiting))}"
                 ordered.append(by_id[step_id])
-            waiting -= set(on_circle)
+            break
     return ordered
-
-
-def reachable(start: str, before: dict[str, set[str]], within: set[str]) -> set[str]:
-    """The steps that start waits for, also through other steps."""
-    found: set[str] = set()
-    todo = list(before[start] & within)
-    while todo:
-        if (step_id := todo.pop()) not in found:
-            found.add(step_id)
-            todo += before[step_id] & within
-    return found
 
 
 def parse_needs(needs: str) -> list[list[str]]:

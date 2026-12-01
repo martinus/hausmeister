@@ -37,7 +37,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-v", "--version", action="store_true", help="show the version and stop")
     commands = parser.add_subparsers(dest="command")
     update_parser = commands.add_parser("update", help="run all selected steps that apply, then show an overview")
-    update_parser.add_argument("--config", action="store_true", help=argparse.SUPPRESS)  # up to v0.3.0
     update_parser.add_argument(
         "--then",
         choices=THEN_CHOICES,
@@ -61,9 +60,6 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "log":
         return show_log(runs_dir_path(), args.run, args.list)
-    if args.command == "update" and args.config:
-        warn("update --config is now: hausmeister steps --select")
-        return select_command()
     if args.command == "steps":
         return select_command() if args.select else steps_command()
     if args.command == "update":
@@ -88,17 +84,15 @@ def select_and_save(path: Path, selection: dict[str, bool] | None, title_prefix:
     chosen = choose_steps(steps, initial_selection(steps, selection), title, os.isatty(0))
     if chosen is None:
         return None
-    # Keep the entries of steps that are not here now, e.g. an own folder you moved away.
-    merged = chosen | {k: v for k, v in (selection or {}).items() if k not in chosen}
     try:
-        save_selection(path, merged)
+        save_selection(path, chosen)
     except CannotRewrite as e:
         warn(f"cannot save the selection: {e}.")
     except OSError as e:
         warn(f"cannot save the selection in {path}: {e.strerror}.")
     else:
         print(f"Saved the selection in {short_path(path)}.")
-    return merged
+    return chosen
 
 
 def run_self_update(use_self_update: bool, argv: list[str]) -> SelfUpdate | None:
