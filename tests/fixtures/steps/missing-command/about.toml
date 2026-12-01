@@ -1,2 +1,2 @@
-name = "Calls a missing command"
+description = "Calls a missing command"
 order = 60

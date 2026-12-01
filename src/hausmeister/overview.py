@@ -132,7 +132,7 @@ def render_table(results: list[Result], paint: Paint) -> list[str]:
     """One line per step with its time and download, right aligned, and a
     total. Without a counted download, there is no download column."""
     id_width = max(14, *(len(r.step.id) for r in results)) + 2
-    text_width = max(len(r.note or r.step.title) for r in results) + 3
+    text_width = max(len(r.note) for r in results) + 3
     times = [format_duration(r.duration) if r.ran else "–" for r in results]
     total_time = format_duration(sum(round(r.duration) for r in results))  # the sum of the rows
     downloads = [format_megabytes(r.received) if r.ran else "–" for r in results]
@@ -149,7 +149,7 @@ def render_table(results: list[Result], paint: Paint) -> list[str]:
     for r, time_text, download in zip(results, times, downloads, strict=True):
         colour = {Status.OK: GREEN, Status.SKIPPED: ""}.get(r.status, RED)
         status = paint(f"{r.status:<10}", colour) if colour else f"{r.status:<10}"
-        lines.append(row(status, r.step.id, r.note or r.step.title, time_text, download))
+        lines.append(row(status, r.step.id, r.note, time_text, download))
     total = row(f"{'total':<10}", "", "", total_time, total_download)  # as wide as the table
     lines.append(paint(" " + "─" * (len(total) - 1), DIM))
     lines.append(paint(total, BOLD))

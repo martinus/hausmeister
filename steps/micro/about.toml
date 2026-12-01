@@ -1,4 +1,3 @@
-name = "micro plugins"
-description = "Runs micro -plugin update"
+description = "Plugins of the micro editor"
 needs = "micro"
 order = 80

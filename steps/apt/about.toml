@@ -1,5 +1,4 @@
-name = "System packages (apt)"
-description = "Runs apt-get update and apt-get full-upgrade -y"
+description = "System packages, with apt-get full-upgrade. Stays in the current release."
 needs = "apt-get"
 sudo = true
 order = 10

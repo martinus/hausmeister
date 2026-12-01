@@ -1,5 +1,4 @@
-name = "Flatpak apps (system)"
-description = "Runs flatpak update --system"
+description = "Flatpak apps installed for all users"
 needs = "flatpak"
 sudo = true
 order = 30

@@ -1,4 +1,3 @@
-name = "Firmware"
 description = "Checks for firmware updates, installs nothing"
 needs = "fwupdmgr"
 sudo = true

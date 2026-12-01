@@ -89,7 +89,7 @@ def root_access(
 
 def self_line(self_result: SelfUpdate) -> Result:
     """The self-update as the first line of the overview."""
-    step = Step(id="self", path=SCRIPT.parent, name="hausmeister")
+    step = Step(id="self", path=SCRIPT.parent)
     reason = self_result.text if self_result.status == Status.FAILED else ""
     return Result(step, self_result.status, 0, self_result.duration, reason, self_result.text)
 

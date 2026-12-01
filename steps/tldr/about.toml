@@ -1,4 +1,3 @@
-name = "tldr pages"
-description = "Runs tldr --update"
+description = "The tldr pages"
 needs = "tldr"
 order = 90

@@ -1,4 +1,3 @@
-name = "gh skills"
-description = "Runs gh skill update --all"
+description = "GitHub CLI skills"
 needs = "gh"
 order = 71

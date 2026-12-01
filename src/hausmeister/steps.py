@@ -46,11 +46,11 @@ class Status(enum.StrEnum):
 
 @dataclasses.dataclass
 class About:
-    """The keys of about.toml and their defaults. A new key is a new field
-    here, with a row in the tables of PLAN.md and steps/README.md."""
+    """The keys of about.toml and their defaults. The file is optional. A new
+    key is a new field here, with a row in the tables of PLAN.md and
+    steps/README.md. The folder name is the name of the step."""
 
-    name: str = ""
-    description: str = ""
+    description: str = ""  # what it updates, shown in the selection list
     needs: str = ""  # "a b": all of them, "a | b": one of them
     sudo: bool = False
     services: str = ""  # systemd services that download for the step, e.g. "rpm-ostreed.service"
@@ -60,6 +60,7 @@ class About:
 
 
 ABOUT_KEYS: dict[str, type] = {field.name: field.type for field in dataclasses.fields(About)}  # type: ignore[misc]
+GONE_KEYS = {"name": "name is not used any more: the folder name is the name of the step"}
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -81,10 +82,6 @@ class Step(About):
     def check(self) -> Path:
         return self.path / "check"
 
-    @property
-    def title(self) -> str:
-        return self.name or self.id
-
 
 def user_steps_dir() -> Path:
     return config_dir() / "steps"
@@ -101,14 +98,16 @@ def load_step(path: Path) -> Step:
         with (path / name).open("rb") as f:
             about = tomllib.load(f)
     except FileNotFoundError:
-        step.broken = f"no {ABOUT}"
-        return step
+        about = {}  # all defaults
     except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
         step.broken = f"{name}: {e}"
         return step
 
     for key, value in about.items():
         expected = ABOUT_KEYS.get(key)
+        if key in GONE_KEYS:
+            step.warnings.append(f"{name}: {GONE_KEYS[key]}")
+            continue
         if expected is None:
             step.warnings.append(f"unknown key {key!r} in {name}")
             continue
@@ -118,9 +117,7 @@ def load_step(path: Path) -> Step:
             return step
         setattr(step, key, value)
 
-    if not step.name:
-        step.broken = f"{name}: name is missing"
-    elif step.contract != CONTRACT:
+    if step.contract != CONTRACT:
         step.broken = f"unknown contract {step.contract}, this hausmeister knows contract {CONTRACT}"
     elif not step.update.exists():
         step.broken = "no update file"

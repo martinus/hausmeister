@@ -1,4 +1,3 @@
-name = "pipx apps"
-description = "Runs pipx upgrade-all --include-injected"
+description = "Python apps installed with pipx"
 needs = "pipx"
 order = 50

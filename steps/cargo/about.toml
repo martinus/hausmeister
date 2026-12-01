@@ -1,4 +1,3 @@
-name = "Cargo programs"
-description = "Runs cargo install-update -a --git"
+description = "Programs installed with cargo install, with cargo-update"
 needs = "cargo cargo-install-update"
 order = 41

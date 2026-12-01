@@ -7,21 +7,14 @@ A step is a folder with a small script that updates one tool. The folder name is
 
 ```text
 my-backup/
-├── about.toml   # required: what the step is
+├── about.toml   # optional: what the step is
 ├── check        # optional, executable: does the step apply here?
 └── update       # required, executable: do the update
 ```
 
 ## Quick start
 
-`about.toml`:
-
-```toml
-name = "Backup dotfiles"
-needs = "rsync"
-```
-
-`update`, made executable with `chmod +x update`:
+A folder with an `update` script is a complete step. The folder name is its name. Make the script executable with `chmod +x update`:
 
 ```bash
 #!/usr/bin/env bash
@@ -29,14 +22,20 @@ set -uo pipefail
 rsync -a ~/.dotfiles/ nas:/backup/dotfiles/
 ```
 
-That's a complete step. Run `hausmeister update --config` to select it.
+Add an `about.toml` to say what it updates, and what it needs:
+
+```toml
+description = "My dotfiles, copied to the NAS"
+needs = "rsync"
+```
+
+Run `hausmeister update --config` to select it.
 
 ## about.toml
 
 | Key | Type, default | Meaning |
 | --- | --- | --- |
-| `name` | string, required | The title in the selection list and the overview. |
-| `description` | string | One line, shown under the cursor in the selection list. |
+| `description` | string | One line: what the step updates. Shown in the selection list. |
 | `needs` | string | Programs that must be in `PATH`. `"a b"`: all of them. `"a \| b"`: one of them. If one is missing, the step is "not installed". |
 | `sudo` | bool, `false` | `true` if `update` uses `$SUDO`. hausmeister asks for the password only when a selected step that applies has `sudo = true`. |
 | `services` | string | systemd services that download for the step, e.g. `"snapd.service"`. Their downloads count for the step. |
@@ -44,7 +43,7 @@ That's a complete step. Run `hausmeister update --config` to select it.
 | `default` | bool, `true` | Selected on the first run when it applies. |
 | `contract` | int, `1` | The version of this contract. Leave it out. |
 
-An unknown key gives a warning, so a typo does not stay hidden. A wrong type makes the step "broken".
+Every key is optional, and so is the file. An unknown key gives a warning, so a typo does not stay hidden. A wrong type makes the step "broken". There is no `name`: the folder name is the name.
 
 The built-in steps use these orders: system packages 10, snap 20, Flatpak 30, firmware 35, Rust 40, Python tools 50, npm 52, Claude Code 60, gh 70, editors 80, containers 85, docs 90.
 
@@ -68,7 +67,7 @@ It can tell hausmeister more by writing to these files:
 | Write to | When | The overview shows |
 | --- | --- | --- |
 | `$HAUSMEISTER_REASON` | On failure: one line, why. | `Reason: ...` under the failure. Without it, hausmeister guesses, e.g. "command not found" for exit code 127. |
-| `$HAUSMEISTER_NOTE` | Anytime: one line. | The line instead of the name, e.g. "Firmware updates available. Run: fwupdmgr update". |
+| `$HAUSMEISTER_NOTE` | Anytime: one line. | The line next to the step, e.g. "Firmware updates available. Run: fwupdmgr update". |
 | `$HAUSMEISTER_REBOOT` | Create it when a reboot is needed. | "Reboot needed", and `--then reboot-if-needed` reboots. |
 
 ## Variables

@@ -55,11 +55,13 @@ class Selection:
 
     def lines(self) -> list[str]:
         id_width = max([14] + [len(s.id) for s in self.steps]) + 2
-        name_width = max([20] + [len(s.title) for s in self.steps]) + 3
-        return [
-            f"[{'x' if s.id in self.selected else ' '}] {s.id:<{id_width}}{s.title:<{name_width}}{state_text(s)}"
-            for s in self.steps
-        ]
+        state_width = max(len(state) for state in State) + 2
+        lines = []
+        for s in self.steps:
+            box = "x" if s.id in self.selected else " "
+            about = "" if s.state == State.BROKEN else s.description  # the reason is longer than the column
+            lines.append(f"[{box}] {s.id:<{id_width}}{state_text(s):<{state_width}}{about}".rstrip())
+        return lines
 
     def result(self) -> dict[str, bool]:
         return {s.id: s.id in self.selected for s in self.steps}

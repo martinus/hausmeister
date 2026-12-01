@@ -1,4 +1,3 @@
-name = "uv tools"
-description = "Runs uv tool upgrade --all"
+description = "Tools installed with uv tool install"
 needs = "uv"
 order = 51

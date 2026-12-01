@@ -191,14 +191,14 @@ class UpdateWithDownloadsTest(unittest.TestCase):
         make_step(
             steps,
             "big",
-            info='name = "Big"\nsudo = true\n',
+            info='description = "Big"\nsudo = true\n',
             update=f'echo "$SUDO" > {self.tmp}/sudo\necho 412345678 > {self.counter}\n',
         )
-        make_step(steps, "small", info='name = "Small"\n', update=f"echo 412445678 > {self.counter}\n")
+        make_step(steps, "small", info='description = "Small"\n', update=f"echo 412445678 > {self.counter}\n")
         text = self.update(steps)
         self.assertIn("sudo -n systemd-run --scope", (self.tmp / "sudo").read_text())
-        self.assertRegex(text, r"\n ok +big +Big +0s +412\.3 MB\n")
-        self.assertRegex(text, r"\n ok +small +Small +0s +0\.1 MB\n")
+        self.assertRegex(text, r"\n ok +big +0s +412\.3 MB\n")
+        self.assertRegex(text, r"\n ok +small +0s +0\.1 MB\n")
         self.assertRegex(text, r"\n total +0s +412\.4 MB\n")
         # Each step went into its own scope before it ran.
         moves = [c for c in self.systemd.calls if "StartTransientUnit" in c]
@@ -208,7 +208,7 @@ class UpdateWithDownloadsTest(unittest.TestCase):
 
     def test_step_that_cannot_start(self):
         steps = self.tmp / "steps"
-        make_step(steps, "bad", info='name = "Bad"\nsudo = true\n', update=None)
+        make_step(steps, "bad", info='description = "Bad"\nsudo = true\n', update=None)
         write(steps / "bad" / "update", "#!/nonexistent/interpreter\n", executable=True)
         text = self.update(steps)
         # sh says why: bash exits with 126 for a bad interpreter, dash with 127.
