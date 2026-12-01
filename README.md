@@ -155,7 +155,7 @@ Each run has a folder in `~/.local/state/hausmeister/runs/` with `<step>.log` an
 Before each run, hausmeister checks out the newest `v*` tag and restarts with it. It skips this when the clone has local changes, is on a branch, has no network, or another run is in progress. If a release is broken, go back to an older tag on a branch of its own, so the self-update leaves it there until a fix is out:
 
 ```bash
-git -C ~/.local/share/hausmeister switch -c stay v0.3.0
+git -C ~/.local/share/hausmeister switch -C stay v0.3.0
 ```
 
 Later, `git -C ~/.local/share/hausmeister switch --detach v0.3.0` hands it back to the self-update.

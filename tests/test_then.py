@@ -225,7 +225,7 @@ class MainThenTest(unittest.TestCase):
         with mock.patch("hausmeister.cli.run_then", return_value=True) as run_then:
             self.assertEqual(main(["update", "--then", "reboot-if-needed"]), 0)
         self.assertEqual(run_then.call_args.args[:2], ("reboot-if-needed", RunEnd(0, True)))
-        self.assertEqual(self.start_tmux.call_args.args[3], ("update", "--then", "reboot-if-needed"))
+        self.assertEqual(self.start_tmux.call_args.kwargs["argv"], ("update", "--then", "reboot-if-needed"))
 
     def test_without_then(self):
         with mock.patch("hausmeister.cli.run_then") as run_then:

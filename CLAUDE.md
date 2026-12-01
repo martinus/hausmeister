@@ -90,8 +90,8 @@ Conventions:
 
 * Import names, not modules: `from hausmeister.steps import Step`. Tests patch a name where it is used:
   `mock.patch("hausmeister.cli.run_update")`, not where it is defined.
-* `tests/support.py` points `XDG_STATE_HOME` at a temporary folder. A test that clears the
-  environment must keep them, or it writes into your real home folder.
+* `tests/support.py` points `XDG_STATE_HOME` at a temporary folder. A test that clears the environment must keep
+  it, or it writes into your real home folder.
 * Side effects come in as parameters, so tests can pass fakes: `exec_fn`, `run`, `wait`, `read`, `power_fn`, and the
   paths `os_release`, `ostree_booted`, `runs_dir`. No test may run the real sudo, systemctl, tmux or a package
   manager.

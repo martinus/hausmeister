@@ -15,7 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from hausmeister.steps import Status
-from hausmeister.system import QUICK_TIMEOUT, REPO
+from hausmeister.system import QUICK_TIMEOUT, REPO, SCRIPT
 
 FETCH_TIMEOUT = 30.0
 
@@ -131,3 +131,11 @@ def self_update(script: Path, argv: list[str], exec_fn: ExecFn) -> SelfUpdate:
     except OSError as e:
         error = str(e)
     raise RestartFailed(f"could not restart after the update to {newest}: {error}. Run hausmeister update again.")
+
+
+def run_self_update(argv: list[str]) -> SelfUpdate | None:
+    """The self-update, or why it does not run. May restart the process."""
+    if os.environ.get(UPDATED_VAR) == "1":
+        # Restarted after the self-update or by tmux: show what the first process did.
+        return SelfUpdate.decode(os.environ.get(SELF_VAR, ""))
+    return self_update(SCRIPT, argv, os.execv)

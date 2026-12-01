@@ -184,7 +184,7 @@ the process ends, also after a crash.
 | Format of a step? | A folder per step: optional `about.toml` and `condition`, required `update`. Any language. | You can test a step by hand. Contributors need no Python. |
 | Names of steps? | After the tool (`dnf`, `apt`), not after the distribution | A new distribution needs only new folders. No distribution variants in the files. |
 | Format of `about.toml`? | TOML | In the standard library, has comments. YAML is not in the standard library. |
-| Install and self-update? | git clone. Self-update to the newest `v*` tag. | Simpler than a download with a hash check. A rollback is a checkout of the old tag. |
+| Install and self-update? | git clone. Self-update to the newest `v*` tag. | Simpler than a download with a hash check. A rollback is the old tag on a branch of its own, which the self-update leaves alone. |
 | What does the self-update change? | The whole clone: the core and the steps | The core and the steps always come from the same release. |
 | Self-update from tags or from `main`? | Tags | A broken commit on `main` cannot break all your machines. |
 | Own steps? | No. Up to v0.5.1 a folder in `~/.config/hausmeister/steps/<id>/` added a step or replaced a built-in one. Now all steps are in the clone. A new step is a pull request. | Not needed, and it cost code: a second place to load from, the rule for replacing, and the keys of old steps kept alive with warnings. The steps in the clone always match the core of the same release. |

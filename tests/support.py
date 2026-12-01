@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 # No test may touch the real logs or lock in your home folder. Tests that
-# need the state folder set their own.
+# need a fresh state folder set their own.
 _STATE = tempfile.mkdtemp(prefix="hausmeister-tests-")
 atexit.register(shutil.rmtree, _STATE, ignore_errors=True)
 os.environ["XDG_STATE_HOME"] = _STATE
