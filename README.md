@@ -140,16 +140,6 @@ steps/
 
 A tool that is missing is welcome as a pull request. [steps/README.md](steps/README.md) shows how to write a step: the keys of `about.toml`, the variables a step gets, and what it can tell the overview.
 
-## Config
-
-`~/.config/hausmeister/config.toml`. It is optional, these are the defaults. An unknown key gives a warning:
-
-```toml
-[general]
-tmux = true          # false: run in the current terminal
-self_update = true   # false: stay at the version you checked out
-```
-
 ## More
 
 <details>
@@ -162,11 +152,13 @@ Each run has a folder in `~/.local/state/hausmeister/runs/` with `<step>.log` an
 <details>
 <summary><b>Self-update and going back.</b></summary>
 
-Before each run, hausmeister checks out the newest `v*` tag and restarts with it. It skips this when the clone has local changes, is on a branch, has no network, or another run is in progress. If a release is broken, go back, and set `self_update = false` until a fix is out:
+Before each run, hausmeister checks out the newest `v*` tag and restarts with it. It skips this when the clone has local changes, is on a branch, has no network, or another run is in progress. If a release is broken, go back to an older tag on a branch of its own, so the self-update leaves it there until a fix is out:
 
 ```bash
-git -C ~/.local/share/hausmeister checkout v0.3.0
+git -C ~/.local/share/hausmeister switch -c stay v0.3.0
 ```
+
+Later, `git -C ~/.local/share/hausmeister switch --detach v0.3.0` hands it back to the self-update.
 
 </details>
 

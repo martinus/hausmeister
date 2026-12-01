@@ -1,12 +1,11 @@
 """The command line: argparse and main(), with the commands update, steps
 and log. `hausmeister update` goes through these phases, in this order:
 
-1. config: read config.toml
-2. the run lock: if another process runs, show it and stop
-3. self-update: may restart the process with the new code
-4. tmux: may replace the process with tmux, which runs it again
-5. the run itself, in update.py
-6. the end: --then, or the menu
+1. the run lock: if another process runs, show it and stop
+2. self-update: may restart the process with the new code
+3. tmux: may replace the process with tmux, which runs it again
+4. the run itself, in update.py
+5. the end: --then, or the menu
 
 A new command is a new subparser in build_parser() and a function here. Its
 logic goes into a module of its own, below this one in LAYERS.
@@ -16,12 +15,10 @@ import argparse
 import os
 import sys
 
-from hausmeister.config import config_path, load_config
 from hausmeister.explain import render_steps
 from hausmeister.history import run_lock_path, runs_dir_path, show_log
 from hausmeister.power import THEN_CHOICES, RunEnd, end_menu, power, run_then, systemctl, systemctl_unattended
 from hausmeister.selfupdate import SELF_VAR, UPDATED_VAR, RestartFailed, SelfUpdate, self_update, version
-from hausmeister.steps import Status
 from hausmeister.system import BUILTIN_STEPS, SCRIPT, try_lock, warn
 from hausmeister.term import cbreak, key_within, read_key, use_colours
 from hausmeister.tmux import show_run_in_progress, start_tmux, tmux_window_name
@@ -70,13 +67,11 @@ def steps_command() -> int:
     return 0
 
 
-def run_self_update(use_self_update: bool, argv: list[str]) -> SelfUpdate | None:
+def run_self_update(argv: list[str]) -> SelfUpdate | None:
     """The self-update, or why it does not run. May restart the process."""
     if os.environ.get(UPDATED_VAR) == "1":
         # Restarted after the self-update or by tmux: show what the first process did.
         return SelfUpdate.decode(os.environ.get(SELF_VAR, ""))
-    if not use_self_update:
-        return SelfUpdate(Status.SKIPPED, "self_update = false in the config")
     return self_update(SCRIPT, argv, os.execv)
 
 
@@ -92,9 +87,6 @@ def update_command(args: argparse.Namespace, argv: list[str]) -> int:
     if refuse_root():
         return 2
 
-    config = load_config(config_path())
-    for message in config.warnings:
-        warn(message)
     interactive = os.isatty(0)
     # One run at a time. The lock is not inherited by exec: the restarted
     # process, and the one in tmux, take it again.
@@ -103,11 +95,11 @@ def update_command(args: argparse.Namespace, argv: list[str]) -> int:
             warn(show_run_in_progress(os.environ, interactive, os.execv))
             return 1
         try:
-            self_result = run_self_update(config.general.self_update, argv)
+            self_result = run_self_update(argv)
         except RestartFailed as e:
             warn(str(e))
             return 1
-        note = start_tmux(os.environ, config.general.tmux, interactive, os.execv, tuple(argv), self_result)
+        note = start_tmux(os.environ, interactive, os.execv, tuple(argv), self_result)
         if note:
             warn(note)
         end = run_update(

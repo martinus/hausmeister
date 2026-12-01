@@ -40,12 +40,11 @@ Lowest layer first. A module imports only modules above it in this table. The or
 
 | Module | What it does | Tests |
 | --- | --- | --- |
-| `system.py` | Paths of the clone and the XDG folders, `warn`, `write_all`, `write_atomic`, `run_quiet` | all |
+| `system.py` | Paths of the clone and the state folder, `warn`, `write_all`, `write_atomic`, `run_quiet` | all |
 | `term.py` | Colours, cbreak mode, reading keys | `test_tmux_menu`, `test_then` |
 | `distro.py` | `/etc/os-release`, `VERSION_ID`, Fedora Atomic | `test_distro` |
 | `steps.py` | The step contract: `About` (about.toml keys), `Step`, `State`, `Status`, loading in run order (phase folders, then ids), `when_installed`, conditions, `base_env` | `test_steps`, `test_builtin_steps` |
 | `explain.py` | `hausmeister steps`: the run order, and `skip_reason()`, the one place that decides if a step runs | `test_explain` |
-| `config.py` | config.toml: `General` (the `[general]` settings) | `test_tmux_menu` |
 | `selfupdate.py` | git fetch and checkout of the newest `v*` tag, restart with `exec` | `test_self_update` |
 | `tmux.py` | Start or attach the tmux session, window name, run in progress | `test_tmux_menu`, `test_self_update` |
 | `sudo.py` | `sudo -v` once, the question when sudo gets no password (`get_sudo`), keep the cache alive | `test_sudo` |
@@ -63,7 +62,6 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | Update one more tool | Only a new folder `steps/<NN_phase>/<id>/`, see [steps/README.md](steps/README.md). Add a row to the steps table in README.md, in run order (a test checks it). The core knows nothing about specific tools. |
 | Add a key to about.toml | A field in `About` in `steps.py`. Loading and type checks follow from it. A row in steps/README.md (a test checks it). |
 | Give the steps a new variable | `base_env()` in `steps.py` for condition and update, `Runner.run_step()` for update only. A row in steps/README.md (a test checks it). |
-| Add a `[general]` setting | A field in `General` in `config.py`, then use `config.general.<name>` in `cli.py`. The config section of README.md. |
 | Explain a failure for all steps | `core_reason()` in `runner.py` |
 | Add a reason why a step does not run | `skip_reason()` in `explain.py`. `hausmeister steps` and the run both use it. |
 | Show something in the overview | `render_overview()` in `overview.py`. The tests compare the whole text, and `test_docs` the samples in README.md and docs/design.md: copy the new text into them. |
@@ -92,7 +90,7 @@ Conventions:
 
 * Import names, not modules: `from hausmeister.steps import Step`. Tests patch a name where it is used:
   `mock.patch("hausmeister.cli.run_update")`, not where it is defined.
-* `tests/support.py` points `XDG_CONFIG_HOME` and `XDG_STATE_HOME` at a temporary folder. A test that clears the
+* `tests/support.py` points `XDG_STATE_HOME` at a temporary folder. A test that clears the
   environment must keep them, or it writes into your real home folder.
 * Side effects come in as parameters, so tests can pass fakes: `exec_fn`, `run`, `wait`, `read`, `power_fn`, and the
   paths `os_release`, `ostree_booted`, `runs_dir`. No test may run the real sudo, systemctl, tmux or a package

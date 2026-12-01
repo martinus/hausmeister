@@ -211,7 +211,7 @@ class MainThenTest(unittest.TestCase):
 
     def setUp(self):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(tmp), XDG_STATE_HOME=str(tmp)))
+        self.enterContext(mock.patch.dict(os.environ, XDG_STATE_HOME=str(tmp)))
         self.enterContext(mock.patch.object(os, "geteuid", return_value=1000))
         self.enterContext(mock.patch.object(os, "isatty", return_value=False))
         self.enterContext(mock.patch("sys.stderr", new=io.StringIO()))
@@ -225,7 +225,7 @@ class MainThenTest(unittest.TestCase):
         with mock.patch("hausmeister.cli.run_then", return_value=True) as run_then:
             self.assertEqual(main(["update", "--then", "reboot-if-needed"]), 0)
         self.assertEqual(run_then.call_args.args[:2], ("reboot-if-needed", RunEnd(0, True)))
-        self.assertEqual(self.start_tmux.call_args.args[4], ("update", "--then", "reboot-if-needed"))
+        self.assertEqual(self.start_tmux.call_args.args[3], ("update", "--then", "reboot-if-needed"))
 
     def test_without_then(self):
         with mock.patch("hausmeister.cli.run_then") as run_then:
