@@ -1,6 +1,6 @@
 """Count the bytes that each step downloads, with the IP accounting of systemd.
-Other programs, e.g. a video stream or Steam, do not count. PLAN.md, "Show the
-overview", explains why it works this way. Other measurements of a step with
+Other programs, e.g. a video stream or Steam, do not count. docs/design.md,
+"Downloads", explains why it works this way. Other measurements of a step with
 systemd, e.g. CPU time, would go here too."""
 
 import os

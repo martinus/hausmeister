@@ -49,7 +49,7 @@ class Status(enum.StrEnum):
 @dataclasses.dataclass
 class About:
     """The keys of about.toml and their defaults. The file is optional. A new
-    key is a new field here, with a row in the tables of PLAN.md and
+    key is a new field here, with a row in the table of
     steps/README.md. The folder name is the name of the step."""
 
     description: str = ""  # what it updates, shown in the selection list

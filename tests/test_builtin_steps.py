@@ -1,4 +1,4 @@
-"""The step check from PLAN.md, for all built-in step folders."""
+"""The rules of steps/README.md, for all built-in step folders."""
 
 import dataclasses
 import datetime

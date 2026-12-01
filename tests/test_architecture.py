@@ -111,7 +111,7 @@ class StandardLibraryOnlyTest(unittest.TestCase):
 
 class NeverHangTest(unittest.TestCase):
     def test_subprocess_run_has_a_timeout(self):
-        """PLAN.md: never hang. Each subprocess.run has a timeout, or a comment
+        """docs/design.md: never hang. Each subprocess.run has a timeout, or a comment
         `# no timeout: why` on its line, e.g. for the sudo password prompt."""
         for name, path in modules().items():
             lines = path.read_text().splitlines()

@@ -17,7 +17,7 @@ REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "hausmeister.py"
 BUILTIN_STEPS = REPO / "steps"
 
-# For a command that answers at once. Nothing may hang, see PLAN.md.
+# For a command that answers at once. Nothing may hang, see docs/design.md.
 QUICK_TIMEOUT = 10.0
 
 # For messages about a value of the wrong type in a TOML file.
