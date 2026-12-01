@@ -17,6 +17,11 @@ def use_colours(fd: int, env: Mapping[str, str]) -> bool:
     return os.isatty(fd) and env.get("TERM", "dumb") != "dumb" and "NO_COLOR" not in env
 
 
+def paint(text: str, colour: str, colours: bool) -> str:
+    """text in colour, if colours are on and there is a colour."""
+    return f"{colour}{text}{RESET}" if colours and colour else text
+
+
 @contextlib.contextmanager
 def cbreak(fd: int) -> Iterator[None]:
     """Keys come one by one, without Enter. Does nothing if fd is no terminal."""

@@ -12,14 +12,14 @@ from pathlib import Path
 
 from hausmeister.distro import KNOWN_DISTROS, OS_RELEASE, OSTREE_BOOTED, Distro, detect_distro
 from hausmeister.downloads import Downloads, start_downloads
-from hausmeister.explain import NEW, skip_reason
+from hausmeister.explain import skip_reason
 from hausmeister.history import RunRecord, new_run_dir
-from hausmeister.overview import STOPPED_AT_SUDO, STOPPED_CTRL_C, RunInfo, product, render_overview
+from hausmeister.overview import RunInfo, Stop, product, render_overview
 from hausmeister.power import RunEnd, no_sleep
 from hausmeister.runner import CtrlC, Result, Runner
 from hausmeister.selfupdate import SelfUpdate
-from hausmeister.steps import Status, Step, base_env, evaluate, load_steps
-from hausmeister.sudo import SudoKeepAlive, get_sudo
+from hausmeister.steps import State, Status, Step, base_env, evaluate, load_steps
+from hausmeister.sudo import SudoAnswer, SudoKeepAlive, get_sudo
 from hausmeister.system import SCRIPT, warn, write_all
 from hausmeister.term import use_colours
 
@@ -42,25 +42,24 @@ def discover(
 
 def steps_to_run(steps: list[Step], selection: dict[str, bool] | None) -> tuple[list[Step], list[str]]:
     """The steps that run, see skip_reason(), and notes for the overview."""
-    to_run = [s for s in steps if not skip_reason(s, selection)]
+    reasons = {s.id: skip_reason(s, selection) for s in steps}
+    to_run = [s for s in steps if not reasons[s.id]]
     if selection is None:
         return to_run, ["No selection saved, so the preselected steps ran. Run hausmeister steps --select to choose."]
-    new = [s.id for s in steps if skip_reason(s, selection) == NEW]
-    notes = []
-    if new:
-        noun = "step" if len(new) == 1 else "steps"
-        notes.append(f"{len(new)} new {noun}: {', '.join(new)}. Run hausmeister steps --select.")
-    return to_run, notes
+    new = [s.id for s in steps if s.state == State.INSTALLED and s.id not in selection]
+    if not new:
+        return to_run, []
+    noun = "step" if len(new) == 1 else "steps"
+    return to_run, [f"{len(new)} new {noun}: {', '.join(new)}. Run hausmeister steps --select."]
 
 
 @dataclasses.dataclass
 class RootAccess:
     """What root_access() gives the runner."""
 
-    have_sudo: bool
+    sudo: SudoAnswer
     downloads: Downloads | None
     env: dict[str, str]  # with $SUDO for the downloads
-    quit: bool = False  # you chose to quit at the sudo password
 
 
 @contextlib.contextmanager
@@ -72,10 +71,10 @@ def root_access(
     reads a key when sudo has no password, see get_sudo()."""
     root_steps = [s.id for s in to_run if s.sudo]
     if not root_steps:
-        yield RootAccess(True, None, env)
+        yield RootAccess(SudoAnswer.HAVE, None, env)  # no step needs it
         return
-    if not (have_sudo := get_sudo(root_steps, ask, out_fd)):
-        yield RootAccess(False, None, env, quit=have_sudo is None)
+    if (answer := get_sudo(root_steps, ask, out_fd)) != SudoAnswer.HAVE:
+        yield RootAccess(answer, None, env)
         return
     with SudoKeepAlive(), contextlib.ExitStack() as stack:
         downloads = start_downloads()
@@ -83,7 +82,7 @@ def root_access(
             stack.callback(downloads.stop)
             env = dict(env, SUDO=downloads.sudo())
             downloads.watch([service for s in to_run for service in s.services.split()])
-        yield RootAccess(True, downloads, env)
+        yield RootAccess(SudoAnswer.HAVE, downloads, env)
 
 
 def self_line(self_result: SelfUpdate) -> Result:
@@ -118,29 +117,35 @@ def run_update(
     info = RunInfo(distro, steps, started, notes, running_version)
     record = RunRecord(new_run_dir(runs_dir, started) if runs_dir else None, info)
     first = [self_line(self_result)] if self_result else []
-    record.save(first, "", started, "Not finished: no step has started.", "not finished")
+    record.save(first, None, started, "Not finished: no step has started.", "not finished")
 
     def before_step(step: Step, position: str, results: list[Result]) -> None:
         show(f"{position} {step.id}")
         now = datetime.datetime.now()
         line = f"Not finished: {step.id} started at {now:%H:%M:%S} and has not ended."
-        record.save(first + results, "", now, line, "not finished")
+        record.save(first + results, None, now, line, "not finished")
 
     # Ctrl-C only stops steps, until the overview is saved and shown: also a
     # press right after the last step must not end hausmeister without it.
     # The sudo prompt comes before: there, Ctrl-C only cancels the prompt.
     ctrl_c = CtrlC()
     with root_access(to_run, env, ask, out_fd) as root, ctrl_c.counting():
-        if root.quit:
+        if root.sudo == SudoAnswer.QUIT:
             results: list[Result] = []
-            stopped = STOPPED_AT_SUDO
+            stopped: Stop | None = Stop.AT_SUDO
         else:
             with no_sleep():
                 runner = Runner(
-                    root.env, out_fd, os_release, record.folder, root.downloads, root.have_sudo, ctrl_c=ctrl_c
+                    root.env,
+                    out_fd,
+                    os_release,
+                    record.folder,
+                    root.downloads,
+                    root.sudo == SudoAnswer.HAVE,
+                    ctrl_c=ctrl_c,
                 )
                 results, ended_early = runner.run_steps(to_run, before_step)
-            stopped = STOPPED_CTRL_C if ended_early else ""
+            stopped = Stop.CTRL_C if ended_early else None
         results = first + results
         ended = datetime.datetime.now()
         record.save(results, stopped, ended)

@@ -9,6 +9,7 @@ here; the data for it comes in a field of Result or RunInfo.
 
 import dataclasses
 import datetime
+import enum
 import re
 from collections.abc import Callable, Sequence
 
@@ -16,11 +17,19 @@ from hausmeister.distro import Distro
 from hausmeister.runner import Result, describe_exit
 from hausmeister.steps import State, Status, Step
 from hausmeister.system import short_path
-from hausmeister.term import BOLD, DIM, GREEN, RED, RESET
+from hausmeister.term import BOLD, DIM, GREEN, RED
+from hausmeister.term import paint as term_paint
 
 TAIL_LINES = 5
-STOPPED_CTRL_C = "Stopped with Ctrl-C. The other steps did not run."
-STOPPED_AT_SUDO = "Stopped at the sudo password. No step ran."
+
+
+class Stop(enum.StrEnum):
+    """Why a run stopped before its last step. The value is the line in the overview."""
+
+    CTRL_C = "Stopped with Ctrl-C. The other steps did not run."
+    AT_SUDO = "Stopped at the sudo password. No step ran."
+
+
 IMPORTANT_LINE = re.compile(r"error|failed|^E:", re.IGNORECASE)
 
 
@@ -79,14 +88,13 @@ def render_overview(
     info: RunInfo,
     results: list[Result],
     ended: datetime.datetime,
-    stopped: str,
+    stopped: Stop | None,
     colours: bool = False,
     extra_notes: Sequence[str] = (),
 ) -> str:
-    """stopped says why the run stopped early, e.g. STOPPED_CTRL_C, or is ""."""
 
     def paint(text: str, colour: str) -> str:
-        return f"{colour}{text}{RESET}" if colours else text
+        return term_paint(text, colour, colours)
 
     out = [f" {product(info.version)} · {info.distro.name} · {info.started:%H:%M} to {ended:%H:%M}", ""]
 

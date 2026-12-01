@@ -9,7 +9,7 @@ from unittest import mock
 
 from support import FEDORA_44, FIXTURE_STEPS, ROOT, make_step, write
 
-from hausmeister.sudo import SudoKeepAlive, cache_sudo, get_sudo
+from hausmeister.sudo import SudoAnswer, SudoKeepAlive, cache_sudo, get_sudo
 from hausmeister.update import run_update
 
 SUDO_STEPS = ROOT / "tests" / "fixtures" / "sudo-steps"
@@ -26,17 +26,17 @@ class GetSudoTest(unittest.TestCase):
         return got
 
     def test_answers(self):
-        self.assertIs(self.get([True], []), True)
-        self.assertIs(self.get([False, True], ["r"]), True)
-        self.assertIs(self.get([False], ["c"]), False)
-        self.assertIs(self.get([False], ["C"]), False)  # Caps Lock
-        self.assertIs(self.get([False, True], ["R"]), True)
-        self.assertIs(self.get([False], ["\x1b[A", "q"]), None)  # an arrow key is no answer
+        self.assertIs(self.get([True], []), SudoAnswer.HAVE)
+        self.assertIs(self.get([False, True], ["r"]), SudoAnswer.HAVE)
+        self.assertIs(self.get([False], ["c"]), SudoAnswer.WITHOUT)
+        self.assertIs(self.get([False], ["C"]), SudoAnswer.WITHOUT)  # Caps Lock
+        self.assertIs(self.get([False, True], ["R"]), SudoAnswer.HAVE)
+        self.assertIs(self.get([False], ["\x1b[A", "q"]), SudoAnswer.QUIT)  # an arrow key is no answer
 
     def test_without_terminal_goes_on(self):
         results = iter([False])
         with mock.patch("hausmeister.sudo.cache_sudo", lambda: next(results)):
-            self.assertIs(get_sudo(["dnf"], None), False)
+            self.assertIs(get_sudo(["dnf"], None), SudoAnswer.WITHOUT)
 
 
 class CacheSudoTest(unittest.TestCase):

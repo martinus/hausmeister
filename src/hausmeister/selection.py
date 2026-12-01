@@ -12,8 +12,8 @@ import sys
 from collections.abc import Callable
 from typing import TextIO
 
-from hausmeister.explain import phase_of, skip_reason, tags
-from hausmeister.steps import PHASES, State, Step
+from hausmeister.explain import by_phase, gap, skip_reason, tags, widths
+from hausmeister.steps import State, Step
 
 UI_KEYS = " ↑↓/jk move · space toggle · a all · n none · enter save · q cancel"
 
@@ -40,7 +40,7 @@ def initial_selection(steps: list[Step], selection: dict[str, bool] | None) -> s
     """What the UI shows as selected: the saved selection, or on the first run
     the steps that apply and have preselect = true."""
     if selection is None:
-        return {s.id for s in steps if s.state == State.INSTALLED and s.preselect}
+        return {s.id for s in steps if not skip_reason(s, None)}
     return {step_id for step_id, value in selection.items() if value}
 
 
@@ -75,30 +75,33 @@ class Selection:
         return {s.id: s.id in self.selected for s in self.steps}
 
     def rows(self) -> list[Row]:
-        """The phases with their steps, like hausmeister steps. A step that
-        applies shows its description, the others why they do not apply."""
-        running = [s.id for s in self.steps if s.state == State.INSTALLED and s.id in self.selected]
-        id_width = max([14, *(len(s.id) for s in self.steps)]) + 2
+        """The phases with their steps, laid out like hausmeister steps. A step
+        that applies shows its description, the others why they do not apply."""
+        selection = self.result()
+        running = [s.id for s in self.steps if not skip_reason(s, selection)]
         texts = {s.id: s.description if s.state == State.INSTALLED else skip_reason(s, None) for s in self.steps}
-        text_width = min(48, max([0, *(len(t) for t in texts.values())])) + 2
+        id_width, text_width = widths(self.steps, list(texts.values()))
+        index = {s.id: i for i, s in enumerate(self.steps)}
         rows: list[Row] = []
-        for phase in PHASES:
+        for phase, in_phase in by_phase(self.steps):
             if rows:
                 rows.append(Row("", Look.OFF))  # an empty line between the phases, as in hausmeister steps
             rows.append(Row(phase, Look.PHASE))
-            in_phase = [i for i, s in enumerate(self.steps) if phase_of(s) == phase]
             if not in_phase:
                 rows.append(Row("    no steps", Look.OFF))
-            for i in in_phase:
-                s = self.steps[i]
+            for s in in_phase:
                 box = "x" if s.id in self.selected else " "
-                text, extra = texts[s.id], " · ".join(tags(s, running))
-                line = f"[{box}] {s.id:<{id_width}}{text}" + (
-                    " " * max(2, text_width - len(text)) + extra if extra else ""
-                )
-                look = {State.INSTALLED: Look.STEP, State.BROKEN: Look.BROKEN}.get(s.state or State.BROKEN, Look.OFF)
-                rows.append(Row(line.rstrip(), look, i))
+                text = texts[s.id]
+                if extra := " · ".join(tags(s, running)):
+                    text += gap(text, text_width) + extra
+                rows.append(Row(f"[{box}] {s.id:<{id_width}}{text}", look_of(s), index[s.id]))
         return rows
+
+
+def look_of(step: Step) -> Look:
+    if step.state == State.INSTALLED:
+        return Look.STEP
+    return Look.BROKEN if step.state == State.BROKEN else Look.OFF
 
 
 def curses_select(selection: Selection, title: str) -> bool:

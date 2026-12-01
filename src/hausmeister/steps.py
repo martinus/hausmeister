@@ -16,6 +16,7 @@ import signal
 import subprocess
 import tomllib
 from pathlib import Path
+from typing import Any
 
 from hausmeister.distro import Distro
 from hausmeister.system import TYPE_NAMES, config_dir, is_executable_file
@@ -23,9 +24,7 @@ from hausmeister.system import TYPE_NAMES, config_dir, is_executable_file
 CONTRACT = 1
 CHECK_TIMEOUT = 5.0
 ABOUT = "about.toml"  # sorts before condition and update
-OLD_ABOUT = "info.toml"  # its name up to v0.3.0, still read
 CONDITION = "condition"
-OLD_CONDITION = "check"  # its name up to v0.3.0, still run
 PHASES = ("prepare", "system", "tools", "cleanup")  # in run order
 
 
@@ -64,9 +63,10 @@ class About:
 
 
 ABOUT_KEYS: dict[str, type] = {field.name: field.type for field in dataclasses.fields(About)}  # type: ignore[misc]
-# Keys of v0.3.0 and before. They still work, with a warning.
+# Step folders of v0.3.0 and before still work, with a warning: migrate()
+# and current_name(). To drop them, delete these and the two functions.
+OLD_NAMES = {ABOUT: "info.toml", CONDITION: "check"}
 RENAMED_KEYS = {"needs": "when_installed", "default": "preselect"}
-GONE_KEYS = {"name": "name is not used any more: the folder name is the name of the step"}
 
 
 def phase_from_order(order: object) -> str:
@@ -87,7 +87,7 @@ class Step(About):
     warnings: list[str] = dataclasses.field(default_factory=list)
     state: State | None = None  # from evaluate()
     detail: str = ""  # why the step does not apply
-    condition_name: str = CONDITION  # OLD_CONDITION in an old step
+    condition_name: str = CONDITION  # "check" in an old step
 
     @property
     def update(self) -> Path:
@@ -105,10 +105,8 @@ def user_steps_dir() -> Path:
 def load_step(path: Path) -> Step:
     """Load one step folder. Problems go into step.broken, never raise."""
     step = Step(id=path.name, path=path)
-    name = ABOUT
-    if not (path / ABOUT).exists() and (path / OLD_ABOUT).exists():
-        name = OLD_ABOUT
-        step.warnings.append(f"rename {OLD_ABOUT} to {ABOUT}, the old name will stop working")
+    name = current_name(path, ABOUT, step.warnings)
+    step.condition_name = current_name(path, CONDITION, step.warnings)
     try:
         with (path / name).open("rb") as f:
             about = tomllib.load(f)
@@ -118,21 +116,9 @@ def load_step(path: Path) -> Step:
         step.broken = f"{name}: {e}"
         return step
 
-    if not (path / CONDITION).exists() and (path / OLD_CONDITION).exists():
-        step.condition_name = OLD_CONDITION
-        step.warnings.append(f"rename {OLD_CONDITION} to {CONDITION}, the old name will stop working")
-
-    if "order" in about:
-        about = dict(about)
-        about.setdefault("phase", phase_from_order(about.pop("order")))
-        step.warnings.append(f"{name}: order is not used any more, this step runs in phase {about['phase']}")
+    about, warnings = migrate(about, name)
+    step.warnings += warnings
     for key, value in about.items():
-        if key in GONE_KEYS:
-            step.warnings.append(f"{name}: {GONE_KEYS[key]}")
-            continue
-        if key in RENAMED_KEYS:
-            step.warnings.append(f"{name}: {key} is now called {RENAMED_KEYS[key]}")
-            key = RENAMED_KEYS[key]
         expected = ABOUT_KEYS.get(key)
         if expected is None:
             step.warnings.append(f"unknown key {key!r} in {name}")
@@ -145,6 +131,7 @@ def load_step(path: Path) -> Step:
 
     if step.phase not in PHASES:
         step.broken = f"{name}: phase must be one of {', '.join(PHASES)}"
+        step.phase = "tools"  # where it shows, broken
     elif step.contract != CONTRACT:
         step.broken = f"unknown contract {step.contract}, this hausmeister knows contract {CONTRACT}"
     elif not step.update.exists():
@@ -154,6 +141,30 @@ def load_step(path: Path) -> Step:
     elif step.condition.exists() and not is_executable_file(step.condition):
         step.broken = f"{step.condition_name} is not executable"
     return step
+
+
+def current_name(path: Path, name: str, warnings: list[str]) -> str:
+    """The name of a file of the step folder, or its old name in an old step."""
+    old = OLD_NAMES[name]
+    if not (path / name).exists() and (path / old).exists():
+        warnings.append(f"rename {old} to {name}, the old name will stop working")
+        return old
+    return name
+
+
+def migrate(about: dict[str, Any], name: str) -> tuple[dict[str, Any], list[str]]:
+    """The keys of v0.3.0 and before as the keys of now, with a warning each."""
+    about, warnings = dict(about), []
+    if "order" in about:
+        about.setdefault("phase", phase_from_order(about.pop("order")))
+        warnings.append(f"{name}: order is not used any more, this step runs in phase {about['phase']}")
+    if about.pop("name", None) is not None:
+        warnings.append(f"{name}: name is not used any more: the folder name is the name of the step")
+    for old, new in RENAMED_KEYS.items():
+        if old in about:
+            about.setdefault(new, about.pop(old))
+            warnings.append(f"{name}: {old} is now called {new}")
+    return about, warnings
 
 
 def load_steps(dirs: list[Path]) -> list[Step]:
@@ -177,7 +188,7 @@ def run_order(steps: list[Step]) -> list[Step]:
     steps in its `after`, and otherwise in id order. An `after` that cannot
     hold gives a warning. The steps of a cycle are broken."""
     rank = {phase: i for i, phase in enumerate(PHASES)}
-    phase_of = {s.id: rank.get(s.phase, rank["tools"]) for s in steps}
+    phase_of = {s.id: rank[s.phase] for s in steps}  # load_step makes a wrong phase tools
     before: dict[str, set[str]] = {s.id: set() for s in steps}  # step: the steps that must come first
     for step in steps:
         for other in step.after.split():
@@ -192,16 +203,16 @@ def run_order(steps: list[Step]) -> list[Step]:
     for phase in range(len(PHASES)):
         waiting = {s.id for s in steps if phase_of[s.id] == phase}
         while waiting:
-            if ready := sorted(i for i in waiting if not before[i] & waiting):
-                waiting.remove(ready[0])  # one at a time, so that ties go in id order
-                ordered.append(by_id[ready[0]])
+            if ready := min((i for i in waiting if not before[i] & waiting), default=None):
+                waiting.remove(ready)  # one at a time, so that ties go in id order
+                ordered.append(by_id[ready])
                 continue
             # Nothing is ready: some steps wait for each other in a circle. Only
             # they are broken. A step that waits for one of them runs after all.
             reach = {i: reachable(i, before, waiting) for i in waiting}
             on_circle = sorted(i for i in waiting if i in reach[i])
             for step_id in on_circle:
-                circle = [j for j in on_circle if j != step_id and j in reach[step_id] and step_id in reach[j]]
+                circle = sorted(j for j in reach[step_id] if step_id in reach[j] and j != step_id)
                 by_id[step_id].broken = by_id[step_id].broken or f"after: a cycle with {', '.join(circle)}"
                 ordered.append(by_id[step_id])
             waiting -= set(on_circle)

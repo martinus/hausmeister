@@ -11,7 +11,7 @@ import re
 import shutil
 from pathlib import Path
 
-from hausmeister.overview import RunInfo, render_overview, summary_line
+from hausmeister.overview import RunInfo, Stop, render_overview, summary_line
 from hausmeister.runner import Result
 from hausmeister.system import first_line, short_path, state_dir, warn, write_atomic
 
@@ -93,7 +93,7 @@ class RunRecord:
     info: RunInfo
 
     def save(
-        self, results: list[Result], stopped: str, now: datetime.datetime, line: str = "", short: str = ""
+        self, results: list[Result], stopped: Stop | None, now: datetime.datetime, line: str = "", short: str = ""
     ) -> None:
         """Write both files, with one more line in the overview and one more
         part in the summary."""

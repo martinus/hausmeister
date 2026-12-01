@@ -6,18 +6,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import DISTRO
+from support import DISTRO, fake_step
 
 from hausmeister.cli import main
 from hausmeister.config import config_path
-from hausmeister.explain import NEW, render_steps, skip_reason
+from hausmeister.explain import render_steps, skip_reason
 from hausmeister.steps import State, Step
-from hausmeister.system import BUILTIN_STEPS
 from hausmeister.term import DIM, GREEN, RED, YELLOW
 
-
-def step(step_id, state=State.INSTALLED, **kwargs):
-    return Step(id=step_id, path=BUILTIN_STEPS / step_id, state=state, **kwargs)
+step = fake_step
 
 
 class SkipReasonTest(unittest.TestCase):
@@ -26,7 +23,7 @@ class SkipReasonTest(unittest.TestCase):
         cases = [
             (step("a"), ""),
             (step("b"), "not selected"),
-            (step("c"), NEW),
+            (step("c"), "new, not selected yet"),
             (step("a", State.NOT_INSTALLED, detail="missing apt-get"), "not installed, missing apt-get"),
             (step("a", State.NOT_IN_USE), "not in use here, its condition says no"),
             (step("a", State.BROKEN, detail="update is not executable"), "broken: update is not executable"),
@@ -63,17 +60,17 @@ class RenderStepsTest(unittest.TestCase):
                     " The selection is in ~/config.toml.",
                     "",
                     " prepare",
-                    "    1  snapshot      runs                              own step in ~/own/",
+                    "    1  snapshot        runs                              own step in ~/own/",
                     "",
                     " system",
-                    "    2  dnf           runs                              sudo",
-                    "    –  apt           not installed, missing apt-get    sudo",
+                    "    2  dnf             runs                              sudo",
+                    "    –  apt             not installed, missing apt-get    sudo",
                     "",
                     " tools",
-                    "    3  rustup        runs",
-                    "    4  cargo         runs                              after rustup",
-                    "    –  uv            new, not selected yet",
-                    "    –  mine          broken: update is not executable",
+                    "    3  rustup          runs",
+                    "    4  cargo           runs                              after rustup",
+                    "    –  uv              new, not selected yet",
+                    "    –  mine            broken: update is not executable",
                     "",
                     " cleanup",
                     "        no steps",
@@ -96,7 +93,7 @@ class RenderStepsTest(unittest.TestCase):
         """cargo still runs: after only orders."""
         steps = [step("rustup", State.NOT_INSTALLED, detail="missing rustup"), step("cargo", after="rustup")]
         text = render_steps(steps, {"cargo": True}, DISTRO.name, "~/config.toml", colours=False)
-        self.assertIn("    1  cargo         runs                           after rustup, which does not run", text)
+        self.assertIn("    1  cargo           runs                           after rustup, which does not run", text)
 
     def test_without_selection(self):
         text = render_steps([step("a")], None, DISTRO.name, "~/config.toml", colours=False)
