@@ -1,5 +1,5 @@
-"""The command line: argparse and main(), with the commands update, config,
-steps and log. `hausmeister update` goes through
+"""The command line: argparse and main(), with the commands update, steps
+(and steps --select) and log. `hausmeister update` goes through
 these phases, in this order:
 
 1. config: read config.toml
@@ -49,8 +49,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="when the run is done: reboot, power off, or reboot only when a step needs it. "
         "Not when a step failed. A countdown of 30 s lets you cancel it.",
     )
-    commands.add_parser("config", help="choose the steps, save them in config.toml, and stop")
-    commands.add_parser("steps", help="show the steps in run order: which run, and why the others don't")
+    steps_parser = commands.add_parser("steps", help="show the steps in run order: which run, and why the others don't")
+    steps_parser.add_argument("--select", action="store_true", help="choose the steps, save them in config.toml")
     log_parser = commands.add_parser("log", help="show the overview of an earlier run")
     log_parser.add_argument("run", nargs="?", type=int, default=1, help="1 is the last run (default), 2 the one before")
     log_parser.add_argument("--list", action="store_true", help="show one line per kept run")
@@ -66,12 +66,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "log":
         return show_log(runs_dir_path(), args.run, args.list)
+    if args.command == "update" and args.config:
+        warn("update --config is now: hausmeister steps --select")
+        return select_command()
     if args.command == "steps":
-        return steps_command()
-    if args.command == "config" or (args.command == "update" and args.config):
-        if args.command == "update":
-            warn("update --config is now: hausmeister config")
-        return config_command()
+        return select_command() if args.select else steps_command()
     if args.command == "update":
         return update_command(args, argv)
     parser.print_help()
@@ -80,11 +79,12 @@ def main(argv: list[str] | None = None) -> int:
 
 def steps_command() -> int:
     """hausmeister steps: what hausmeister update would run, and in which order. Changes nothing."""
-    config = load_config(config_path())
+    path = config_path()
+    config = load_config(path)
     for message in config.warnings:
         warn(message)
     distro, steps, _ = discover(steps_dirs())
-    print(render_steps(steps, config.selection, distro.name, use_colours(1, os.environ)), end="")
+    print(render_steps(steps, config.selection, distro.name, short_path(path), use_colours(1, os.environ)), end="")
     return 0
 
 
@@ -126,8 +126,8 @@ def not_as_root() -> bool:
     return True
 
 
-def config_command() -> int:
-    """hausmeister config: choose the steps and save them in config.toml."""
+def select_command() -> int:
+    """hausmeister steps --select: choose the steps and save them in config.toml."""
     if not not_as_root():
         return 2
     path = config_path()

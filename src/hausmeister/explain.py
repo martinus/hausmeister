@@ -9,7 +9,7 @@ from pathlib import Path
 
 from hausmeister.steps import PHASES, State, Step
 from hausmeister.system import BUILTIN_STEPS
-from hausmeister.term import BOLD, DIM, RED, RESET
+from hausmeister.term import BOLD, DIM, GREEN, RED, RESET, YELLOW
 
 NEW = "new, not selected yet"
 
@@ -30,6 +30,23 @@ def skip_reason(step: Step, selection: dict[str, bool] | None) -> str:
     return "" if selection[step.id] else "not selected"
 
 
+CHOICES = (NEW, "not selected", "not preselected")  # you can change these with hausmeister steps --select
+
+
+def phase_of(step: Step) -> str:
+    """The phase in which to show a step. A wrong phase makes it broken, it shows in tools."""
+    return step.phase if step.phase in PHASES else "tools"
+
+
+def reason_colour(reason: str) -> str:
+    """Red: something is wrong. Yellow: your choice, you can change it. Dim: not on this machine."""
+    if reason.startswith("broken"):
+        return RED
+    if reason in CHOICES:
+        return YELLOW
+    return DIM
+
+
 def tags(step: Step, running: list[str]) -> list[str]:
     """after, sudo and own step. after names the steps that do not run: the
     step still runs, `after` only orders."""
@@ -48,9 +65,12 @@ def short_dir(path: Path) -> str:
         return str(path.parent) + "/"
 
 
-def render_steps(steps: list[Step], selection: dict[str, bool] | None, distro_name: str, colours: bool) -> str:
+def render_steps(
+    steps: list[Step], selection: dict[str, bool] | None, distro_name: str, config_file: str, colours: bool
+) -> str:
     """All steps by phase, in run order. A step that runs has its number in
-    the run, the others say why they don't run."""
+    the run, the others say why they don't run. config_file is where the
+    selection comes from."""
 
     def paint(text: str, colour: str) -> str:
         return f"{colour}{text}{RESET}" if colours and colour else text
@@ -59,25 +79,29 @@ def render_steps(steps: list[Step], selection: dict[str, bool] | None, distro_na
     running = [s.id for s in steps if not reasons[s.id]]
     id_width = max([12, *(len(s.id) for s in steps)]) + 2
     status_width = min(40, max([4, *(len(r) for r in reasons.values())])) + 2  # the tags line up after it
-    out = [f" {paint('Run order', BOLD)} on {distro_name}: {len(running)} of {len(steps)} steps run.", ""]
+    if selection is None:
+        source = f"No selection in {config_file} yet, so the preselected steps run."
+    else:
+        source = f"The selection is in {config_file}."
+    out = [f" {paint('Run order', BOLD)} on {distro_name}: {len(running)} of {len(steps)} steps run.", f" {source}", ""]
     for phase in PHASES:
-        in_phase = [s for s in steps if s.phase == phase or (phase == "tools" and s.phase not in PHASES)]
+        in_phase = [s for s in steps if phase_of(s) == phase]
         out.append(f" {paint(phase, BOLD)}")
         if not in_phase:
             out.append(paint("        no steps", DIM))
         for step in in_phase:
             reason = reasons[step.id]
-            # Quiet: a step that runs is plain with a bold number, the others are dim, broken is red.
             if reason:
                 number, name = paint(" –", DIM), paint(step.id.ljust(id_width), DIM)
-                status = paint(reason, RED if reason.startswith("broken") else DIM)
+                status = paint(reason, reason_colour(reason))
             else:
-                number, name, status = paint(f"{running.index(step.id) + 1:>2}", BOLD), step.id.ljust(id_width), "runs"
+                number = paint(f"{running.index(step.id) + 1:>2}", GREEN + BOLD)
+                name, status = step.id.ljust(id_width), paint("runs", GREEN)
             line = f"   {number}  {name}{status}"
             if extra := " · ".join(tags(step, running)):
                 line += " " * max(2, status_width - len(reason or "runs")) + paint(extra, DIM)
             out.append(line)
         out.append("")
-    if any(reasons[s.id] in (NEW, "not selected", "not preselected") for s in steps):
-        out.append(" Choose the steps with: hausmeister config")
+    if any(reasons[s.id] in CHOICES for s in steps):
+        out.append(" Choose the steps with: hausmeister steps --select")
     return "\n".join(out).rstrip() + "\n"

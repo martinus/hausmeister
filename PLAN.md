@@ -9,7 +9,7 @@ Version 1 does these things:
 - Update the system packages on Fedora and Ubuntu, but never to a new distribution release.
 - Update a set of user tools (for example Flatpak, rustup, pipx).
 - Let you add or replace steps with your own scripts, in any language.
-- Let you select the steps in a terminal UI (`hausmeister config`), and save the selection in a config file.
+- Let you select the steps in a terminal UI (`hausmeister steps --select`), and save the selection in a config file.
 - Update itself with git before each run: the core file and the built-in steps together.
 - Run inside tmux by default.
 - Ask for the sudo password one time only.
@@ -215,7 +215,7 @@ The window name in the status line at the bottom shows the progress: `2/7 dnf` w
 ### 3. Find the steps that apply
 
 1. Load the built-in step folders and your own step folders.
-2. Keep the steps that are selected in the `[select]` table. If a step is not in the table, it is new: it does not run, and the overview says "2 new steps: cargo, uv. Run `hausmeister config`."
+2. Keep the steps that are selected in the `[select]` table. If a step is not in the table, it is new: it does not run, and the overview says "2 new steps: cargo, uv. Run `hausmeister steps --select`."
 3. Check `when_installed`. If a program is missing, the step is "not installed".
 4. Run the `condition` files, in parallel threads, each with a timeout of 5 seconds. If a condition fails, the step is "not in use".
 
@@ -332,7 +332,7 @@ hausmeister keeps the last 10 runs and removes the older folders. Only folders w
 
 ## Selection UI and config file
 
-`hausmeister config` opens a checkbox list in `curses`, saves your selection in `~/.config/hausmeister/config.toml` and stops. It does not start an update.
+`hausmeister steps --select` opens a checkbox list in `curses`, saves your selection in `~/.config/hausmeister/config.toml` and stops. It does not start an update.
 
 ### The selection UI
 
@@ -362,7 +362,7 @@ hausmeister keeps the last 10 runs and removes the older folders. Only folders w
 ### The config file
 
 ```toml
-# hausmeister config. "hausmeister config" rewrites only the [select] table.
+# hausmeister config. "hausmeister steps --select" rewrites only the [select] table.
 
 [general]
 tmux = true
@@ -379,7 +379,7 @@ fwupd = true
 - Location: `$XDG_CONFIG_HOME/hausmeister/config.toml`. If `$XDG_CONFIG_HOME` is not set, use `~/.config`.
 - Read with `tomllib`.
 - `[select]` has one line per step: the step id and `true` or `false`.
-- `hausmeister config` rewrites only the text of the `[select]` table, and only if the new file reads back with the same selection. A selection in another form, e.g. `select = { dnf = true }`, stays as it is, with a warning.
+- `hausmeister steps --select` rewrites only the text of the `[select]` table, and only if the new file reads back with the same selection. A selection in another form, e.g. `select = { dnf = true }`, stays as it is, with a warning.
 - It rewrites only the text of the `[select]` table: from the `[select]` line to the next table header or the end of the file. Empty lines and comments at the end of that part belong to the next table and stay. All other lines, with your comments, stay byte for byte. If the table is missing, add it at the end.
 - An entry for a step that is not there now, e.g. an own folder that you moved away, stays in `[select]`.
 - Write to a temporary file, then `os.replace`. A crash cannot leave a half-written config. If `config.toml` is a symlink, e.g. into a dotfiles repository, the file it points to changes.
@@ -387,14 +387,14 @@ fwupd = true
 
 ## CLI
 
-Version 1 has four commands: `update` with one option, `config` to choose the steps, `steps` to see what would run, and `log` to look at earlier runs. All other settings are in the config file. `hausmeister` without a command shows the help.
+Version 1 has three commands: `update` with one option, `steps` to see what would run and `--select` to choose the steps, and `log` to look at earlier runs. All other settings are in the config file. `hausmeister` without a command shows the help.
 
 | Command | What it does |
 | --- | --- |
 | `hausmeister update` | Update hausmeister itself, then run all selected steps that apply. Continue on failures, then show the overview. |
-| `hausmeister config` | Open the selection UI, save the selection, and stop. |
+| `hausmeister steps --select` | The same list with checkboxes: choose the steps, save them in `config.toml`, and stop. |
 | `hausmeister update --then ACTION` | Like `hausmeister update`, then `reboot`, `poweroff` or `reboot-if-needed` after a countdown of 30 seconds, not when a step failed. See [Show the overview](#6-show-the-overview). |
-| `hausmeister steps` | Show all steps in run order, by phase: the number of each step that runs, why each other step does not run (not selected, new, not installed with the missing program, not in use, broken), and `after`, `sudo` and own steps. On a terminal, a step that runs has a bold number, the others are dim, and a broken step is red. Changes nothing. |
+| `hausmeister steps` | Show all steps in run order, by phase, and the file the selection comes from: the number of each step that runs, why each other step does not run (not selected, new, not installed with the missing program, not in use, broken), and `after`, `sudo` and own steps. In colour on a terminal: green runs, yellow is your choice, red is broken, dim is not on this machine. Changes nothing. |
 | `hausmeister log [N]` | Show the overview of the last run, or of the N-th last run, and the folder of its logs. Works after a reboot. |
 | `hausmeister log --list` | Show one line per kept run, with its number for `hausmeister log N`. |
 | `hausmeister -v`, `--version` | Show the version: `git describe --tags --match 'v*' --always --dirty` of the clone, e.g. `v0.1.0`. `hausmeister update` shows it in its first line and in the overview header. |
@@ -468,7 +468,7 @@ Build version 1 in seven steps. Each step gives a tool that you can use.
 - [ ] **2. Sudo cache.** `sudo -v`, the keep-alive thread, `$SUDO`. Done when a run with a long system update asks for the password one time only.
 - [ ] **3. tmux.** Re-exec, attach to a running session, `-e PATH`, `tmux = false`, the end menu. Done when you can detach, attach again with `hausmeister update`, and see the overview.
 - [ ] **4. All built-in steps and the full overview.** The other 16 step folders, reasons, notes, the reboot line, clock times in the header lines, step logs. Done when a failed step does not stop the other steps, the overview gives the reason, and the step check and `shellcheck` pass.
-- [ ] **5. Config, selection UI, own steps.** `hausmeister config`, the four step states, the first-run UI, the `[select]` rewrite, new-step note, your folders in `~/.config/hausmeister/steps/`. Done when the selection survives a restart and your own step replaces a built-in step.
+- [ ] **5. Config, selection UI, own steps.** `hausmeister steps --select`, the four step states, the first-run UI, the `[select]` rewrite, new-step note, your folders in `~/.config/hausmeister/steps/`. Done when the selection survives a restart and your own step replaces a built-in step.
 - [ ] **6. Self-update.** git fetch, newest tag, the skip rules, `os.execv`. Done when a clone at an old tag updates to a newer tag from a local test repository and finishes the run with the new code and the new steps.
 - [ ] **7. Release.** README in plain language, CI, the first tag `v0.1.0`. Done when a fresh Fedora and a fresh Ubuntu 24.04 VM install with the four commands above and run without extra installs (except git and tmux).
 
@@ -485,15 +485,15 @@ All decisions are made.
 | What does the self-update change? | The whole clone: the core and the built-in steps | The core and the steps always come from the same release. Your own steps are outside the clone. |
 | Self-update from tags or from `main`? | Tags | A broken commit on `main` cannot break all your machines. |
 | Own steps? | `~/.config/hausmeister/steps/<id>/` replaces the built-in folder as a whole | Your `condition` never runs with a built-in `update`. |
-| After `hausmeister config`, start the update? | No. Save and stop. | You run `hausmeister update` when you want it. |
-| `config`: a command or an option of `update`? | A command. Up to v0.3.0 it was `update --config`, which still works, with a hint. | It does not update anything. It shows the file it changes, before and after. |
+| After `hausmeister steps --select`, start the update? | No. Save and stop. | You run `hausmeister update` when you want it. |
+| How to choose the steps? | `hausmeister steps --select`. Up to v0.3.0 it was `update --config`, which still works, with a hint. | It does not update anything. `hausmeister steps` shows the same list, by phase and in run order, to read; `--select` adds the checkboxes. Both name the file of the selection. |
 | `apt-get full-upgrade` or `upgrade`? | `full-upgrade` | Both stay in the current release. You watch the run in tmux and can stop it. |
 | Install firmware updates? | No. `fwupd` only reports them, and is selected by default. | Firmware updates can need a reboot, so you install them yourself. |
 | A `pip` step? | No | `pip install --user` fails on Ubuntu 24.04 (PEP 668). pipx and uv cover your own Python tools. |
 | End of a run? | A menu: reboot, power off, quit | Useful after a kernel update, like in topgrade. Up to v0.2.0 it also had `s` for a shell in the pane. Nobody used it. |
 | Reboot when nobody is there? | `--then`, an option per run, not a config setting. Not after a failure. A countdown of 30 s. | You decide each time when you can leave the machine. A failure stays on the screen. The countdown is the last chance to stop it. |
 | Keep the logs of more than one run? | The last 10, each in its own folder with the overview | After a reboot from the end menu, the overview on the screen is gone. `hausmeister log` shows it again. |
-| Config file? | One file. `hausmeister config` rewrites only `[select]`. | Your comments and settings stay untouched. |
+| Config file? | One file. `hausmeister steps --select` rewrites only `[select]`. | Your comments and settings stay untouched. |
 | Name of the step's metadata file? | `about.toml`. Up to v0.3.0 it was `info.toml`, which is still read, with a warning. | Sorted by name, it comes first, before `condition` and `update`, in every locale. |
 | A `name` for each step? | No, up to v0.3.0 there was one. The folder name is the only name, and `about.toml` is optional. `name` in an own step gives a warning. | The names mostly said the id again, e.g. `dnf` and "System packages (dnf)". The `description` says what a step updates, in the selection UI where you choose. A step can be just an `update` script. |
 | Same header in each step script? | Yes: `#!/usr/bin/env bash` and `set -uo pipefail`, checked by a test. No `-e`. The core does not add it. | `-u` finds typos, `pipefail` failed pipes. Steps check exit codes themselves, e.g. `fwupdmgr` returns 2 for nothing to do. A step must also run by hand and in any language, so the core cannot wrap it. |
