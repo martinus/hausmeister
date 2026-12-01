@@ -43,13 +43,8 @@ def root_access(to_run: list[Step], ask: Callable[[], str] | None, out_fd: int =
     """Ask for the sudo password if a step needs it, and keep it alive until
     the end. ask() reads a key when sudo has no password, see get_sudo()."""
     root_steps = [s.id for s in to_run if s.sudo]
-    if not root_steps:
-        yield SudoAnswer.HAVE  # no step needs it
-        return
-    if (answer := get_sudo(root_steps, ask, out_fd)) != SudoAnswer.HAVE:
-        yield answer
-        return
-    with SudoKeepAlive():
+    answer = get_sudo(root_steps, ask, out_fd) if root_steps else SudoAnswer.HAVE
+    with SudoKeepAlive() if root_steps and answer == SudoAnswer.HAVE else contextlib.nullcontext():
         yield answer
 
 
@@ -102,7 +97,9 @@ def run_update(
             stopped: Stop | None = Stop.AT_SUDO
         else:
             with no_sleep():
-                runner = Runner(env, out_fd, os_release, record.folder, sudo == SudoAnswer.HAVE, ctrl_c)
+                runner = Runner(
+                    env, out_fd, os_release, record.folder, have_sudo=sudo == SudoAnswer.HAVE, ctrl_c=ctrl_c
+                )
                 results, ended_early = runner.run_steps(to_run, before_step)
             stopped = Stop.CTRL_C if ended_early else None
         results = first + results

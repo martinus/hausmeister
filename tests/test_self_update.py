@@ -56,9 +56,9 @@ class GitTestCase(unittest.TestCase):
         for release in versions:
             for name, text in (tree(release) if tree else {"hausmeister.py": f"# {release}\n"}).items():
                 write(work / name, text)
-            write(work / "steps" / "03_tools" / "marker" / "about.toml", 'description = "Marker"\n')
+            write(work / "steps" / "04_tools" / "marker" / "about.toml", 'description = "Marker"\n')
             write(
-                work / "steps" / "03_tools" / "marker" / "update",
+                work / "steps" / "04_tools" / "marker" / "update",
                 f'#!/bin/sh\necho "step {release}"\n',
                 executable=True,
             )
@@ -94,7 +94,7 @@ class SelfUpdateTest(GitTestCase):
             self.self_update(clone)
         self.assertEqual(describe(clone), "v0.2.0")
         self.assertEqual(script.read_text(), "# v0.2.0\n")
-        self.assertIn("step v0.2.0", (clone / "steps" / "03_tools" / "marker" / "update").read_text())
+        self.assertIn("step v0.2.0", (clone / "steps" / "04_tools" / "marker" / "update").read_text())
         self.assertEqual(self.calls, [(sys.executable, [sys.executable, str(script), "update"])])
         self.assertEqual(os.environ["HAUSMEISTER_UPDATED"], "1")
         result = SelfUpdate.decode(os.environ["HAUSMEISTER_SELF"])

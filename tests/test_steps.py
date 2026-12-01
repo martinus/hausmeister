@@ -96,7 +96,7 @@ class LoadStepsTest(unittest.TestCase):
 
     def test_phases_then_id(self):
         ids, steps = self.order(
-            b="", a="", c=("02_system", ""), z=("01_prepare", ""), y=("04_cleanup", ""), x=("02_system", "")
+            b="", a="", c=("02_system", ""), z=("01_prepare", ""), y=("05_cleanup", ""), x=("02_system", "")
         )
         self.assertEqual(ids, ["z", "c", "x", "a", "b", "y"])
         self.assertEqual([steps[i].phase for i in ids], ["prepare", "system", "system", "tools", "tools", "cleanup"])
@@ -118,11 +118,11 @@ class LoadStepsTest(unittest.TestCase):
         folder = self.tmp / "steps"
         make_step(folder, "a")
         write(folder / "README.md", "not a phase")
-        write(folder / "03_tools" / "README", "not a step")
+        write(folder / "04_tools" / "README", "not a step")
         make_step(folder, ".hidden")
         make_step(folder, "b", phase="tools")  # no number: not a phase
         make_step(folder, "c", phase="3_tools")
-        make_step(folder, "d", phase="03_Tools")
+        make_step(folder, "d", phase="04_Tools")
         self.assertEqual([s.id for s in load_steps(folder)], ["a"])
 
     def test_missing_folder(self):

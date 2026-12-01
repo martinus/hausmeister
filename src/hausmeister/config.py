@@ -20,6 +20,9 @@ class General:
     self_update: bool = True
 
 
+GENERAL_KEYS: dict[str, type] = {field.name: field.type for field in dataclasses.fields(General)}  # type: ignore[misc]
+
+
 @dataclasses.dataclass
 class Config:
     """The whole config file, read by load_config()."""
@@ -44,23 +47,20 @@ def read_config(path: Path) -> tuple[dict[str, Any], str]:
 
 
 def read_general(config: dict[str, Any]) -> tuple[General, list[str]]:
-    """The [general] table. A value of the wrong type keeps its default. An
-    unknown key gives a warning, e.g. a typo, or [select] of v0.7.0."""
-    warnings = [f"config: unknown key {key!r}. Ignoring it." for key in config if key != "general"]
+    """The [general] table. A value of the wrong type keeps its default, an
+    unknown key gives a warning."""
+    general, warnings = General(), []
     table = config.get("general", {})
-    general = General()
-    if isinstance(table, dict):
-        known = {f.name for f in dataclasses.fields(General)}
-        warnings += [f"config: unknown key general.{key}. Ignoring it." for key in table if key not in known]
-    for field in dataclasses.fields(General) if isinstance(table, dict) else ():
-        if field.name not in table:
-            continue
-        value, default = table[field.name], getattr(general, field.name)
-        if type(value) is not field.type:  # type(), not isinstance(): True is also an int
+    for key, value in table.items() if isinstance(table, dict) else ():
+        expected = GENERAL_KEYS.get(key)
+        if expected is None:
+            warnings.append(f"config: unknown key general.{key}. Ignoring it.")
+        elif type(value) is not expected:  # type(), not isinstance(): True is also an int
+            default = getattr(general, key)
             shown = str(default).lower() if isinstance(default, bool) else repr(default)
-            warnings.append(f"config: {field.name} must be {TYPE_NAMES[type(default)]}. Using {shown}.")
+            warnings.append(f"config: {key} must be {TYPE_NAMES[expected]}. Using {shown}.")
         else:
-            setattr(general, field.name, value)
+            setattr(general, key, value)
     return general, warnings
 
 
@@ -68,4 +68,6 @@ def load_config(path: Path) -> Config:
     """Read the whole config. Each problem becomes a warning, never an error."""
     raw, message = read_config(path)
     general, warnings = read_general(raw)
-    return Config(general, [message] * bool(message) + warnings)
+    # [general] is the only table. Another one is a typo, or [select] of v0.7.0.
+    unknown = [f"config: unknown key {key}. Ignoring it." for key in raw if key != "general"]
+    return Config(general, [message] * bool(message) + unknown + warnings)
