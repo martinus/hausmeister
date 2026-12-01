@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+set -uo pipefail
+[ -n "$(flatpak remotes --user --columns=name 2>/dev/null)" ]

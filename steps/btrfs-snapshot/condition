@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -uo pipefail
+# Fedora Atomic has its own rollback, with rpm-ostree.
+[ ! -e /run/ostree-booted ] || exit 1
+[ "$(findmnt -no FSTYPE /)" = btrfs ] || exit 1
+# / must be a subvolume below the top level, like root on Fedora or @ on Ubuntu.
+fsroot=$(findmnt -no FSROOT /)
+[ -n "$fsroot" ] && [ "$fsroot" != / ]
