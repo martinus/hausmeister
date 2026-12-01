@@ -12,6 +12,7 @@ Read this file first. Then read only what the task needs:
 ## Commands
 
 ```bash
+scripts/check.sh                                                 # everything CI runs, in one go
 python3 -m unittest discover -s tests                            # all tests, about 20 s
 python3 -m unittest discover -s tests -p test_architecture.py    # the shape rules below, under 1 s
 python3 -m unittest test_runner.RunnerTest -v                    # one class (run from tests/)
@@ -21,7 +22,8 @@ shellcheck steps/*/condition steps/*/update
 ./hausmeister.py --help
 ```
 
-CI runs all of them. Run them before you say that a change is done.
+CI runs all of them: run `scripts/check.sh` before you say that a change is done. At the end of a session, `/wrap-up`
+turns what cost time into tests, scripts and lines here, and leaves the repository ready for `/clear`.
 
 ## Layout
 

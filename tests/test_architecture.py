@@ -7,6 +7,7 @@ rule only on purpose, here and in CLAUDE.md together.
 import ast
 import functools
 import re
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -145,6 +146,13 @@ class ReadableTest(unittest.TestCase):
         for name, path in modules().items():
             with self.subTest(module=name):
                 self.assertLessEqual(len(path.read_text().splitlines()), MAX_LINES, "split the module")
+
+    def test_agent_files(self):
+        """The report of the wrap-up skill: no agent file is too long, names a
+        file or a function that does not exist, or shouts."""
+        report = ROOT / ".claude" / "skills" / "wrap-up" / "scripts" / "agent_files_report.py"
+        proc = subprocess.run([sys.executable, str(report)], capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
     def test_claude_md_lists_the_modules_in_layer_order(self):
         """The map in CLAUDE.md is the first thing an agent reads. It must not
