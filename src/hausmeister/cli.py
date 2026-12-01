@@ -32,7 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="hausmeister", description="Update the system and your tools.")
     parser.add_argument("-v", "--version", action="store_true", help="show the version and stop")
     commands = parser.add_subparsers(dest="command")
-    update_parser = commands.add_parser("update", help="run all selected steps that apply, then show an overview")
+    update_parser = commands.add_parser("update", help="run every step that applies, then show an overview")
     update_parser.add_argument(
         "--then",
         choices=THEN_CHOICES,

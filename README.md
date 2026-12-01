@@ -142,7 +142,7 @@ A tool that is missing is welcome as a pull request. [steps/README.md](steps/REA
 
 ## Config
 
-`~/.config/hausmeister/config.toml`. It is optional, these are the defaults:
+`~/.config/hausmeister/config.toml`. It is optional, these are the defaults. An unknown key gives a warning:
 
 ```toml
 [general]

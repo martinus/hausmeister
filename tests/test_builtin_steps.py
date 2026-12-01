@@ -31,7 +31,7 @@ class BuiltinStepsTest(unittest.TestCase):
         """Each folder in steps/ is a phase, or load_steps() would skip it
         without a word. Each phase name and each step id comes once: two
         folders of one phase would run as one, at the place of the first,
-        and [select] and after know only the id."""
+        and the logs are named after the id."""
         for folder in folders(STEPS):
             with self.subTest(phase=folder.name):
                 self.assertTrue(PHASE_FOLDER.fullmatch(folder.name))
@@ -46,7 +46,7 @@ class BuiltinStepsTest(unittest.TestCase):
             folder = step.path
             with self.subTest(step=step.id):
                 with (folder / "about.toml").open("rb") as f:
-                    self.assertIsInstance(tomllib.load(f).get("description"), str)  # for the selection list
+                    self.assertIsInstance(tomllib.load(f).get("description"), str)
                 self.assertEqual(step.broken, "")
                 self.assertEqual(step.warnings, [])
                 self.assertTrue(is_executable_file(folder / "update"))
