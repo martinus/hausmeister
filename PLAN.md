@@ -44,26 +44,23 @@ The Python core knows nothing about specific tools. Each update step is a folder
 
 ```text
 steps/flatpak-user/
-├── about.toml     # required: metadata
+├── about.toml    # optional: metadata
 ├── check         # optional executable: does the step apply here?
 └── update        # required executable: do the update
 ```
 
-[steps/README.md](steps/README.md) is the short version of this contract for step authors. The folder name is the step id. Steps have the names of the tools that they update (`dnf`, `apt`, `rpm-ostree`, `flatpak-user`), not of the distribution. `check` and `update` can be in any language: bash, Python or anything else with a shebang line and the executable bit set.
+[steps/README.md](steps/README.md) is the short version of this contract for step authors. The folder name is the step id, and the only name of the step: the overview and the selection UI show it. Steps have the names of the tools that they update (`dnf`, `apt`, `rpm-ostree`, `flatpak-user`), not of the distribution. `check` and `update` can be in any language: bash, Python or anything else with a shebang line and the executable bit set.
 
 ### about.toml
 
 ```toml
-# Updates Flatpak apps that you installed with --user.
-name = "Flatpak apps (user)"
-description = "Runs flatpak update --user"
+description = "Flatpak apps installed with --user"
 needs = "flatpak"
 ```
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `name` | string, required | Title in the selection UI and in the overview. |
-| `description` | string | One line, shown in the selection UI under the cursor. |
+| `description` | string | One line: what the step updates. The selection UI shows it next to the id. |
 | `needs` | string | Programs that must be in `PATH`. A space means "all of them": `"cargo cargo-install-update"`. A `\|` means "one of them": `"hx \| helix"`. If one is missing, the step is "not installed". |
 | `sudo` | boolean, default `false` | The step uses `$SUDO`. hausmeister asks for the password only if a selected step that applies has `sudo = true`. |
 | `services` | string | systemd services that download for the step, separated by spaces: `"rpm-ostreed.service"`. Their traffic counts for the step, see [Show the overview](#6-show-the-overview). |
@@ -110,7 +107,7 @@ The working directory is `$HOME`.
 - Built-in steps are in `steps/` in the hausmeister repository.
 - Your own steps are in `~/.config/hausmeister/steps/`.
 - A folder of yours with the same id replaces the built-in folder as a whole, not file by file. Thus your `check` never runs with a built-in `update` that expects something different.
-- A folder with a missing or wrong `about.toml`, or with an `update` that is not executable, is a "broken" step. The UI and the overview show it with the reason.
+- A folder with a wrong `about.toml`, or with an `update` that is not executable, is a "broken" step. Without `about.toml`, all keys have their defaults. The UI and the overview show it with the reason.
 
 ### What the core does
 
@@ -230,7 +227,7 @@ This part runs inside tmux. On Fedora and Ubuntu, sudo stores the cache per term
 
 1. Read `VERSION_ID` from `/etc/os-release` and remember it.
 2. Run the steps that apply, sorted by `order`, then by id.
-3. Show a header line with the clock time, the position and the step name, for example `── 04:19:26 · 5/7 · rustup · Rust toolchains ──`. When you attach to tmux later, you see when each step started and which one is still running.
+3. Show a header line with the clock time, the position and the step id, for example `── 04:19:26 · 5/7 · rustup ──`. When you attach to tmux later, you see when each step started and which one is still running.
 4. Run `update` with stdout and stderr on a new pseudo-terminal (`pty.openpty`), so progress bars work. stdin and the controlling terminal stay the ones of hausmeister, so prompts and `Ctrl-C` reach the step directly. Do not use `pty.spawn`: it makes the new pseudo-terminal the controlling terminal of the step, and then `sudo -n` does not find the cached password (see part 4). The output goes directly to the screen. hausmeister also copies it to `<step>.log` in the folder of the run (see [Run history](#run-history)) and keeps the last 40 lines in memory.
 5. Record the exit code (`os.waitstatus_to_exitcode`), the duration, the first line of the reason file, the first line of the note file, and if the reboot file exists.
 6. If the step fails, continue with the next step. Do not ask.
@@ -266,7 +263,7 @@ The overview shows one line per step that ran, then one short line for the steps
  [r] reboot · [p] power off · [q] quit
 ```
 
-A step line shows the note of the step if there is one, else the step name. Then its time in whole seconds and its download, both right aligned, so that the long and the big steps stand out. The last line is the sum of both columns, as they are shown. The time in the header, from 04:19 to 04:23, also has the checks and the sudo prompt.
+A step line shows the id and the note of the step, if there is one. Then its time in whole seconds and its download, both right aligned, so that the long and the big steps stand out. The last line is the sum of both columns, as they are shown. The time in the header, from 04:19 to 04:23, also has the checks and the sudo prompt.
 
 The download is always in MB (1 000 000 bytes) with one decimal, so that the points line up. It comes from the IP accounting of systemd (`IPAccounting=yes`), which counts per cgroup with BPF. Only the traffic of the steps counts, not a video stream or a Steam download at the same time:
 
@@ -335,19 +332,19 @@ hausmeister keeps the last 10 runs and removes the older folders. Only folders w
 ```text
  hausmeister · select steps · Fedora Linux 44
 
- > [x] dnf             System packages (dnf)      installed
-   [x] flatpak-system  Flatpak apps (system)      installed
-   [ ] flatpak-user    Flatpak apps (user)        not in use
-   [x] rustup          Rust toolchains            installed
-   [x] fwupd           Firmware                   installed
-   [ ] apt             System packages (apt)      not installed
-   [ ] my-backup       Backup dotfiles            broken: update is not executable
+ > [x] dnf             installed      System packages, with dnf upgrade. Stays in the current release.
+   [x] flatpak-system  installed      Flatpak apps installed for all users
+   [ ] flatpak-user    not in use     Flatpak apps installed with --user
+   [x] fwupd           installed      Checks for firmware updates, installs nothing
+   [x] rustup          installed      Rust toolchains
+   [ ] apt             not installed  System packages, with apt-get full-upgrade. Stays in the current release.
+   [ ] my-backup       broken: update is not executable
 
-   Runs dnf upgrade --refresh -y
+   System packages, with dnf upgrade. Stays in the current release.
  ↑↓/jk move · space toggle · a all · n none · enter save · q cancel
 ```
 
-- Show all steps, sorted by `order`, then by id. The line above the keys shows the `description` of the step under the cursor.
+- Show all steps, sorted by `order`, then by id, with their state and `description`. The line above the keys shows the whole `description` of the step under the cursor, in case the line cuts it off.
 - Each step has one of four states: "installed", "not installed" (from `needs`), "not in use" (from `check`) or "broken" (with the reason). Steps that do not apply are dim. You can still select them, so they run when they apply later.
 - The UI runs the `check` files in parallel threads, so it opens fast.
 - Keys: `↑` `↓` or `j` `k` to move, `Space` to toggle, `a` to select all steps that apply, `n` to select none, `Enter` to save, `q` or `Esc` to cancel.
@@ -438,14 +435,14 @@ The checkout of a tag is necessary: on a branch, the self-update treats the clon
 **Tests of the core.** Use `unittest` from the standard library. `tests/support.py` puts `src/` on `sys.path`, the tests import from `hausmeister.<module>`.
 
 - Distribution detection: sample `/etc/os-release` files for Fedora, Fedora Atomic (with a fake `ostree-booted` path), Ubuntu 24.04, Linux Mint and an unknown system.
-- Step loader: `needs` with spaces and `|`, a folder of yours replaces a built-in folder as a whole, broken folders (no `about.toml`, wrong TOML, no `name`, `update` not executable, unknown `contract`), the warning for an unknown key.
+- Step loader: `needs` with spaces and `|`, a folder of yours replaces a built-in folder as a whole, broken folders (wrong TOML, a key of the wrong type, `update` not executable, unknown `contract`), a folder without `about.toml`, the warning for an unknown key and for `name`.
 - `check`: exit 0, exit 1, and a check that runs too long (with a short timeout in the test).
 - Runner, with the sample steps in `tests/fixtures/steps/`: success, a failure that does not stop the run, the reason file, the note file, the reboot file, exit code 127, a changed `VERSION_ID` (with a fake `os-release` path).
 - Config: the rewrite of `[select]` keeps all other bytes. A missing table is added at the end. New steps are found.
 - Self-update: a local bare repository with the tags `v0.1.0` and `v0.2.0`. A clone at `v0.1.0` updates to `v0.2.0`, and both the core and the step folders change. A fake replaces `os.execv`. The skip rules work: local changes, a branch, a remote that is not reachable.
 - The UI logic (cursor, toggle, all, none) is in a pure class without `curses`.
 
-**Step check.** A test for all built-in step folders: each has a valid `about.toml` with `name`, an executable `update`, and an executable `check` if the file exists. No file contains `system-upgrade`, `offline-upgrade`, `rpm-ostree rebase`, `do-release-upgrade` or `--releasever`.
+**Step check.** A test for all built-in step folders: each has a valid `about.toml` with a `description`, an executable `update`, and an executable `check` if the file exists. No file contains `system-upgrade`, `offline-upgrade`, `rpm-ostree rebase`, `do-release-upgrade` or `--releasever`.
 
 **Test a step by hand.** Each step runs without the core:
 
@@ -489,6 +486,7 @@ All decisions are made.
 | Keep the logs of more than one run? | The last 10, each in its own folder with the overview | After a reboot from the end menu, the overview on the screen is gone. `hausmeister log` shows it again. |
 | Config file? | One file. `update --config` rewrites only `[select]`. | Your comments and settings stay untouched. |
 | Name of the step's metadata file? | `about.toml`. Up to v0.3.0 it was `info.toml`, which is still read, with a warning. | Sorted by name, it comes first, before `check` and `update`, in every locale. |
+| A `name` for each step? | No, up to v0.3.0 there was one. The folder name is the only name, and `about.toml` is optional. `name` in an own step gives a warning. | The names mostly said the id again, e.g. `dnf` and "System packages (dnf)". The `description` says what a step updates, in the selection UI where you choose. A step can be just an `update` script. |
 | Same header in each step script? | Yes: `#!/usr/bin/env bash` and `set -uo pipefail`, checked by a test. No `-e`. The core does not add it. | `-u` finds typos, `pipefail` failed pipes. Steps check exit codes themselves, e.g. `fwupdmgr` returns 2 for nothing to do. A step must also run by hand and in any language, so the core cannot wrap it. |
 | License? | MIT | Short and permissive, the same as the other projects. |
 | One file for the core? | No. Up to v0.3.0 it was one file. Since then it is a package in `src/hausmeister/`, and `hausmeister.py` only starts it. | At 1900 lines, nobody could read the one file at once, and nothing kept its sections apart. Now each module has one concern, and a test checks the layers. The install and the symlink stay the same. |

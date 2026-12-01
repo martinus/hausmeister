@@ -56,7 +56,7 @@ class GitTestCase(unittest.TestCase):
         for release in versions:
             for name, text in (tree(release) if tree else {"hausmeister.py": f"# {release}\n"}).items():
                 write(work / name, text)
-            write(work / "steps" / "marker" / "about.toml", 'name = "Marker"\n')
+            write(work / "steps" / "marker" / "about.toml", 'description = "Marker"\n')
             write(work / "steps" / "marker" / "update", f'#!/bin/sh\necho "step {release}"\n', executable=True)
             git(work, "add", "-A")
             git(work, "commit", "-q", "-m", release)

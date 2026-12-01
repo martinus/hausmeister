@@ -1,5 +1,4 @@
-name = "System image (rpm-ostree)"
-description = "Runs rpm-ostree upgrade"
+description = "The system image of Fedora Atomic. Stays in the current release."
 needs = "rpm-ostree"
 sudo = true
 services = "rpm-ostreed.service"   # rpm-ostree downloads in its daemon

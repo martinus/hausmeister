@@ -1,5 +1,4 @@
-name = "System packages (dnf)"
-description = "Runs dnf upgrade --refresh -y"
+description = "System packages, with dnf upgrade. Stays in the current release."
 needs = "dnf"
 sudo = true
 order = 10

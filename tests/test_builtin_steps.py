@@ -29,7 +29,7 @@ class BuiltinStepsTest(unittest.TestCase):
         for folder in self.folders():
             with self.subTest(step=folder.name):
                 with (folder / "about.toml").open("rb") as f:
-                    self.assertIsInstance(tomllib.load(f).get("name"), str)
+                    self.assertIsInstance(tomllib.load(f).get("description"), str)  # for the selection list
                 step = load_step(folder)
                 self.assertEqual(step.broken, "")
                 self.assertEqual(step.warnings, [])

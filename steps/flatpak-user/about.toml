@@ -1,4 +1,3 @@
-name = "Flatpak apps (user)"
-description = "Runs flatpak update --user"
+description = "Flatpak apps installed with --user"
 needs = "flatpak"
 order = 31

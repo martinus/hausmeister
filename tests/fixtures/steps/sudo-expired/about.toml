@@ -1,2 +1,2 @@
-name = "sudo without cache"
+description = "sudo without cache"
 order = 95

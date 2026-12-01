@@ -1,4 +1,3 @@
-name = "Claude Code plugins"
-description = "Runs claude plugin marketplace update"
+description = "Claude Code plugin marketplaces"
 needs = "claude"
 order = 61

@@ -43,7 +43,7 @@ def write(path: Path, text: str, executable: bool = False) -> Path:
 def make_step(
     root: Path,
     step_id: str,
-    info: str | None = 'name = "Test"\n',
+    info: str | None = 'description = "Test"\n',
     update: str | None = "exit 0\n",
     check: str | None = None,
 ) -> Path:

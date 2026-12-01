@@ -10,13 +10,13 @@
 ```text
  hausmeister v0.4.0 · Fedora Linux 44 · 04:19 to 04:23
 
-                                                     time    download
- ok        self            v0.3.0 → v0.4.0             1s
- ok        dnf             System packages (dnf)   3m 05s    412.3 MB
- ok        flatpak-user    Flatpak apps (user)         9s   1187.0 MB
- FAILED    rustup          Rust toolchains             6s      0.0 MB
- ────────────────────────────────────────────────────────────────────
- total                                             3m 21s   1599.3 MB
+                                               time    download
+ ok        self            v0.3.0 → v0.4.0       1s
+ ok        dnf                               3m 05s    412.3 MB
+ ok        flatpak-user                          9s   1187.0 MB
+ FAILED    rustup                                6s      0.0 MB
+ ──────────────────────────────────────────────────────────────
+ total                                       3m 21s   1599.3 MB
 
  Reboot needed (dnf).
 
@@ -102,11 +102,11 @@ flowchart LR
 
 ## Own steps
 
-A step is a folder with a script, in any language. Put yours in `~/.config/hausmeister/steps/<id>/`. A folder with the id of a built-in step replaces it.
+A step is a folder with an `update` script, in any language. The folder name is its name. Put yours in `~/.config/hausmeister/steps/<id>/`. A folder with the id of a built-in step replaces it.
 
 ```text
 my-backup/
-├── about.toml   # name = "Backup dotfiles", needs = "rsync"
+├── about.toml   # optional: description = "...", needs = "rsync"
 ├── check        # optional: exit code 0 means the step applies here
 └── update       # exit code 0 means success
 ```

@@ -253,7 +253,7 @@ class Runner:
     def run_step(self, step: Step, position: str = "") -> Result:
         """Run one update. position is e.g. "2/7" for the header."""
         clock = datetime.datetime.now().strftime("%H:%M:%S")
-        header = " · ".join(filter(None, [clock, position, step.id, step.title]))
+        header = " · ".join(filter(None, [clock, position, step.id]))
         write_all(self.out_fd, f"\n── {header} ──\n")
         presses = len(self.ctrl_c.times)
         release = version_id(self.os_release)  # read before each step: only the step that changed it fails

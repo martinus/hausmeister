@@ -85,7 +85,7 @@ class OverviewDetailsTest(unittest.TestCase):
         return render_overview(RunInfo(DISTRO, [result.step], started), [result], started, False, colours)
 
     def failed(self, **kwargs):
-        step = Step(id="rustup", path=Path("/x"), name="Rust toolchains", state=State.INSTALLED)
+        step = Step(id="rustup", path=Path("/x"), state=State.INSTALLED)
         return Result(step, "FAILED", 1, 6.2, **kwargs)
 
     def test_important_lines_and_log(self):

@@ -1,2 +1,2 @@
-name = "Prints its environment"
+description = "Prints its environment"
 order = 80

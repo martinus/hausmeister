@@ -1,4 +1,3 @@
-name = "Distrobox containers"
-description = "Runs distrobox upgrade --all"
+description = "The packages in all Distrobox containers"
 needs = "distrobox"
 order = 85

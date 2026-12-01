@@ -111,11 +111,11 @@ class UpdateHistoryTest(unittest.TestCase):
 
     def test_overview_while_a_step_runs(self):
         steps = self.tmp / "steps"
-        make_step(steps, "a", info='name = "A"\norder = 1\n')
+        make_step(steps, "a", info='description = "A"\norder = 1\n')
         make_step(
             steps,
             "b",
-            info='name = "B"\norder = 2\n',
+            info='description = "B"\norder = 2\n',
             update='cat "$RUNS/last/overview.txt" "$RUNS/last/summary.txt"\n',
         )
         self.update(steps, runs_dir=self.runs)

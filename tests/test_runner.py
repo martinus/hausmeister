@@ -54,7 +54,7 @@ class RunnerTest(unittest.TestCase):
         r = self.run_steps("ok")["ok"]
         self.assertEqual((r.status, r.exit_code, r.reason, r.note, r.reboot), ("ok", 0, "", "", False))
         self.assertEqual(r.tail, ["all fine"])
-        self.assertRegex(self.output(), r"── \d\d:\d\d:\d\d · 1/1 · ok · Prints and succeeds ──\n")
+        self.assertRegex(self.output(), r"── \d\d:\d\d:\d\d · 1/1 · ok ──\n")
         self.assertIn("all fine", self.output())
 
     def test_position(self):
@@ -63,10 +63,10 @@ class RunnerTest(unittest.TestCase):
         before = lambda step, position, results: seen.append((step.id, position, len(results)))  # noqa: E731
         self.runner().run_steps(steps, before)
         self.assertEqual(seen, [("fail", "1/2", 0), ("ok", "2/2", 1)])
-        self.assertRegex(self.output(), r"· 1/2 · fail · Fails ──\n(.|\n)*· 2/2 · ok · Prints and succeeds ──\n")
+        self.assertRegex(self.output(), r"· 1/2 · fail ──\n(.|\n)*· 2/2 · ok ──\n")
 
     def test_no_sudo_counts_too(self):
-        steps = [Step(id="root", path=self.tmp, name="Root", sudo=True), self.all_steps["ok"]]
+        steps = [Step(id="root", path=self.tmp, sudo=True), self.all_steps["ok"]]
         seen = []
         before = lambda step, position, results: seen.append((step.id, position))  # noqa: E731
         self.runner(have_sudo=False).run_steps(steps, before)
@@ -148,7 +148,7 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(len(os.listdir("/proc/self/fd")), before)
 
     def test_update_that_cannot_start(self):
-        step = Step(id="gone", path=self.tmp / "gone", name="Gone")
+        step = Step(id="gone", path=self.tmp / "gone")
         results, _ = self.runner().run_steps([step])
         self.assertEqual((results[0].status, results[0].exit_code), ("FAILED", 127))
 
@@ -158,7 +158,7 @@ class RunnerTest(unittest.TestCase):
         while the same one is still pending, as no human double press would."""
         kills = "".join("kill -INT $PPID\nsleep 0.3\n" for _ in range(presses))
         return make_step(
-            self.tmp / "steps", step_id, f'name = "{step_id}"\norder = {order}\n', kills + f"exit {exit_code}\n"
+            self.tmp / "steps", step_id, f'description = "{step_id}"\norder = {order}\n', kills + f"exit {exit_code}\n"
         )
 
     def ctrl_c_run(self, *specs):
@@ -224,12 +224,12 @@ class LastLinesTest(unittest.TestCase):
 
 class OverviewTest(unittest.TestCase):
     def test_overview(self):
-        def step(step_id, state, name="", detail=""):
-            return Step(id=step_id, path=Path("/x"), name=name or step_id, state=state, detail=detail)
+        def step(step_id, state, detail=""):
+            return Step(id=step_id, path=Path("/x"), state=state, detail=detail)
 
-        dnf = step("dnf", State.INSTALLED, "System packages (dnf)")
-        rustup = step("rustup", State.INSTALLED, "Rust toolchains")
-        fwupd = step("fwupd", State.INSTALLED, "Firmware")
+        dnf = step("dnf", State.INSTALLED)
+        rustup = step("rustup", State.INSTALLED)
+        fwupd = step("fwupd", State.INSTALLED)
         steps = [
             dnf,
             rustup,
@@ -237,7 +237,7 @@ class OverviewTest(unittest.TestCase):
             step("flatpak-system", State.NOT_IN_USE),
             step("apt", State.NOT_INSTALLED, detail="missing apt-get"),
             step("snap", State.NOT_INSTALLED),
-            step("mine", State.BROKEN, detail="no about.toml"),
+            step("mine", State.BROKEN, detail="update is not executable"),
         ]
         results = [
             Result(dnf, "ok", 0, 185.4, reboot=True, received=412_345_678),
@@ -257,13 +257,13 @@ class OverviewTest(unittest.TestCase):
                     " hausmeister · Fedora Linux 44 · 04:19 to 04:23",
                     "",
                     "                                                                                time   download",
-                    " ok        dnf             System packages (dnf)                              3m 05s   412.3 MB",
+                    " ok        dnf                                                                3m 05s   412.3 MB",
                     " ok        fwupd           Firmware updates available. Run: fwupdmgr update       4s     0.0 MB",
-                    " FAILED    rustup          Rust toolchains                                        6s",
+                    " FAILED    rustup                                                                 6s",
                     " " + "─" * 94,
                     " total                                                                        3m 15s   412.3 MB",
                     "",
-                    " Not in use: flatpak-system. Not installed: apt, snap. Broken: mine (no about.toml).",
+                    " Not in use: flatpak-system. Not installed: apt, snap. Broken: mine (update is not executable).",
                     "",
                     " Reboot needed (dnf).",
                     "",
@@ -288,17 +288,17 @@ class OverviewTest(unittest.TestCase):
         self.assertEqual(describe_exit(-15), "killed by signal 15")
 
     def test_without_network_counters(self):
-        step = Step(id="dnf", path=Path("/x"), name="System packages (dnf)", state=State.INSTALLED)
+        step = Step(id="dnf", path=Path("/x"), state=State.INSTALLED)
         lines = render_table([Result(step, "ok", 0, 9.4)], lambda text, colour: text)
-        self.assertEqual(lines[1], " ok        dnf             System packages (dnf)     9s")
+        self.assertEqual(lines[1], " ok        dnf                  9s")  # no note: an empty text column
         self.assertNotIn("download", lines[0])
 
     def test_not_run(self):
-        step = Step(id="dnf", path=Path("/x"), name="dnf", state=State.INSTALLED)
-        ran = Step(id="uv", path=Path("/x"), name="uv", state=State.INSTALLED)
+        step = Step(id="dnf", path=Path("/x"), state=State.INSTALLED)
+        ran = Step(id="uv", path=Path("/x"), state=State.INSTALLED)
         results = [Result(step, "FAILED", 0, 0.0, ran=False), Result(ran, "ok", 0, 2, received=5_000_000)]
         lines = render_table(results, lambda text, colour: text)
-        self.assertRegex(lines[1], r" FAILED +dnf +dnf +– +–$")
+        self.assertRegex(lines[1], r" FAILED +dnf +– +–$")
 
     def test_format_duration(self):
         self.assertEqual(
@@ -331,7 +331,7 @@ class UpdateCommandTest(unittest.TestCase):
     def test_all_ok(self):
         own = self.tmp / "own"
         (own / "ok").mkdir(parents=True)
-        write(own / "ok" / "about.toml", 'name = "Off by default"\ndefault = false\n')
+        write(own / "ok" / "about.toml", 'description = "Off by default"\ndefault = false\n')
         write(own / "ok" / "update", "#!/bin/sh\nexit 1\n", executable=True)
         code, out = self.update(self.tmp / "builtin", own)
         self.assertEqual(code, 0)
@@ -348,7 +348,7 @@ class UpdateCommandTest(unittest.TestCase):
         titles = []
         steps = self.tmp / "steps"
         for i, step_id in enumerate(("a", "b"), 1):
-            write(steps / step_id / "about.toml", f'name = "{step_id}"\norder = {i}\n')
+            write(steps / step_id / "about.toml", f'description = "{step_id}"\norder = {i}\n')
             write(steps / step_id / "update", "#!/bin/sh\nexit 0\n", executable=True)
         run_update([steps], self.os_release, self.tmp / "x", self.out.fileno(), title=titles.append)
         self.assertEqual(titles, ["1/2 a", "2/2 b", "done"])

@@ -47,8 +47,8 @@ key = "value"
 """
 
 
-def step(step_id, state=State.INSTALLED, default=True, name=""):
-    return Step(id=step_id, path=Path("/x") / step_id, name=name or step_id, state=state, default=default)
+def step(step_id, state=State.INSTALLED, default=True):
+    return Step(id=step_id, path=Path("/x") / step_id, state=state, default=default)
 
 
 class ReadSelectionTest(unittest.TestCase):
@@ -178,6 +178,14 @@ class SelectionTest(unittest.TestCase):
         self.assertTrue(lines[1].startswith("[ ] apt "))
         self.assertTrue(lines[1].endswith("not installed"))
         self.assertTrue(lines[3].endswith("broken: no about.toml"))
+
+    def test_description_in_the_line(self):
+        self.steps[0].description = "System packages"
+        self.steps[3].description = "Not shown: the reason of a broken step is what matters"
+        self.steps[3].detail = "update is not executable"
+        lines = Selection(self.steps, set()).lines()
+        self.assertEqual(lines[0], "[ ] dnf             installed      System packages")
+        self.assertEqual(lines[3], "[ ] mine            broken: update is not executable")
 
     def test_no_steps(self):
         s = Selection([], set())

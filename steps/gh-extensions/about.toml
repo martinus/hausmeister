@@ -1,4 +1,3 @@
-name = "gh extensions"
-description = "Runs gh extension upgrade --all"
+description = "GitHub CLI extensions"
 needs = "gh"
 order = 70
