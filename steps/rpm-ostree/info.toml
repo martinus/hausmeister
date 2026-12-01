@@ -2,4 +2,5 @@ name = "System image (rpm-ostree)"
 description = "Runs rpm-ostree upgrade"
 needs = "rpm-ostree"
 sudo = true
+services = "rpm-ostreed.service"   # rpm-ostree downloads in its daemon
 order = 10

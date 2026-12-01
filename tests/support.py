@@ -18,6 +18,9 @@ def load():
         module = importlib.util.module_from_spec(spec)
         sys.modules["hausmeister"] = module
         spec.loader.exec_module(module)
+        # Never move the test process into a systemd scope with the real sudo,
+        # e.g. when the sudo password is still cached. DownloadsTest uses fakes.
+        module.start_downloads = lambda: None
     return sys.modules["hausmeister"]
 
 

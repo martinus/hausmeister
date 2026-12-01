@@ -171,9 +171,11 @@ class OverviewTest(unittest.TestCase):
             step("mine", hm.BROKEN, detail="no info.toml"),
         ]
         results = [
-            hm.Result(dnf, "ok", 0, 185.4, reboot=True),
-            hm.Result(fwupd, "ok", 0, 4.04, note="Firmware updates available. Run: fwupdmgr update"),
-            hm.Result(rustup, "FAILED", 1, 6.2, reason="A download failed.", tail=["error: could not download"]),
+            hm.Result(dnf, "ok", 0, 185.4, reboot=True, received=412_345_678),
+            hm.Result(fwupd, "ok", 0, 4.04, note="Firmware updates available. Run: fwupdmgr update", received=12_400),
+            hm.Result(
+                rustup, "FAILED", 1, 6.2, reason="A download failed.", tail=["error: could not download"], received=None
+            ),
         ]
         started = datetime.datetime(2026, 11, 6, 4, 19, 0)
         text = hm.render_overview(DISTRO, steps, results, started, started + datetime.timedelta(seconds=252), False)
@@ -181,11 +183,14 @@ class OverviewTest(unittest.TestCase):
             text,
             "\n".join(
                 [
-                    " hausmeister · Fedora Linux 44 · 04:19 to 04:23 · 4 min 12 s",
+                    " hausmeister · Fedora Linux 44 · 04:19 to 04:23",
                     "",
-                    " ok        dnf             System packages (dnf)                              3 min 05 s",
-                    " ok        fwupd           Firmware updates available. Run: fwupdmgr update   4.0 s",
-                    " FAILED    rustup          Rust toolchains                                    6.2 s",
+                    "                                                                                time   download",
+                    " ok        dnf             System packages (dnf)                              3m 05s   412.3 MB",
+                    " ok        fwupd           Firmware updates available. Run: fwupdmgr update       4s     0.0 MB",
+                    " FAILED    rustup          Rust toolchains                                        6s",
+                    " " + "─" * 94,
+                    " total                                                                        3m 15s   412.3 MB",
                     "",
                     " Not in use: flatpak-system. Not installed: apt, snap. Broken: mine (no info.toml).",
                     "",
@@ -208,10 +213,29 @@ class OverviewTest(unittest.TestCase):
     def test_signal(self):
         self.assertEqual(hm.describe_exit(-15), "killed by signal 15")
 
+    def test_without_network_counters(self):
+        step = hm.Step(id="dnf", path=Path("/x"), name="System packages (dnf)", state=hm.INSTALLED)
+        lines = hm.render_table([hm.Result(step, "ok", 0, 9.4)], lambda text, colour: text)
+        self.assertEqual(lines[1], " ok        dnf             System packages (dnf)     9s")
+        self.assertNotIn("download", lines[0])
+
+    def test_not_run(self):
+        step = hm.Step(id="dnf", path=Path("/x"), name="dnf", state=hm.INSTALLED)
+        ran = hm.Step(id="uv", path=Path("/x"), name="uv", state=hm.INSTALLED)
+        results = [hm.Result(step, "FAILED", 0, 0.0, ran=False), hm.Result(ran, "ok", 0, 2, received=5_000_000)]
+        lines = hm.render_table(results, lambda text, colour: text)
+        self.assertRegex(lines[1], r" FAILED +dnf +dnf +– +–$")
+
     def test_format_duration(self):
         self.assertEqual(
-            [hm.format_duration(s) for s in (0.04, 9.94, 12.9, 60, 3725)],
-            ["0.0 s", "9.9 s", "12 s", "1 min 00 s", "62 min 05 s"],
+            [hm.format_duration(s) for s in (0.04, 0.6, 9.94, 12.9, 59.6, 60, 185.4, 3725)],
+            ["0s", "1s", "10s", "13s", "1m 00s", "1m 00s", "3m 05s", "1h 02m"],
+        )
+
+    def test_format_megabytes(self):
+        self.assertEqual(
+            [hm.format_megabytes(n) for n in (None, 0, 12_400, 49_999, 412_345_678, 1_234_567_890)],
+            ["", "0.0 MB", "0.0 MB", "0.0 MB", "412.3 MB", "1234.6 MB"],
         )
 
 

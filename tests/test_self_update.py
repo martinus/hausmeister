@@ -261,7 +261,7 @@ class OverviewSelfTest(unittest.TestCase):
     def test_ok(self):
         code, text = self.run_update(hm.SelfUpdate("ok", "v0.3.0 → v0.4.0", 1.2))
         self.assertEqual(code, 0)
-        self.assertRegex(text, r"\n ok +self +v0\.3\.0 → v0\.4\.0 +1\.2 s\n")
+        self.assertRegex(text, r"\n ok +self +v0\.3\.0 → v0\.4\.0 +1s\n")
 
     def test_skipped_is_no_failure(self):
         code, text = self.run_update(hm.SelfUpdate("skipped", "development checkout"))
