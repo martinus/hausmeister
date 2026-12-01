@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
+set -uo pipefail
 # rpm-ostree only does the update on a system that booted from an ostree image.
 [ -e /run/ostree-booted ]

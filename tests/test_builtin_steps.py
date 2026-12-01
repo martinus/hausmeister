@@ -1,5 +1,6 @@
 """The step check from PLAN.md, for all built-in step folders."""
 
+import dataclasses
 import os
 import re
 import subprocess
@@ -10,23 +11,24 @@ from pathlib import Path
 
 from support import ROOT, write
 
-from hausmeister.steps import load_step, load_steps
+from hausmeister.steps import About, load_step, load_steps
 from hausmeister.system import is_executable_file
 
 STEPS = ROOT / "steps"
+SRC = ROOT / "src" / "hausmeister"
 FORBIDDEN = ("system-upgrade", "offline-upgrade", "rpm-ostree rebase", "do-release-upgrade", "--releasever")
 
 
 class BuiltinStepsTest(unittest.TestCase):
     def folders(self):
-        folders = sorted(p for p in STEPS.iterdir() if p.is_dir())
+        folders = sorted(p for p in STEPS.iterdir() if p.is_dir())  # README.md is no step
         self.assertTrue(folders)
         return folders
 
     def test_each_step_is_valid(self):
         for folder in self.folders():
             with self.subTest(step=folder.name):
-                with (folder / "info.toml").open("rb") as f:
+                with (folder / "about.toml").open("rb") as f:
                     self.assertIsInstance(tomllib.load(f).get("name"), str)
                 step = load_step(folder)
                 self.assertEqual(step.broken, "")
@@ -34,6 +36,31 @@ class BuiltinStepsTest(unittest.TestCase):
                 self.assertTrue(is_executable_file(folder / "update"))
                 if (folder / "check").exists():
                     self.assertTrue(is_executable_file(folder / "check"))
+
+    def test_only_the_files_of_the_contract(self):
+        """about.toml, update and check. A leftover info.toml would only warn."""
+        for folder in self.folders():
+            with self.subTest(step=folder.name):
+                self.assertLessEqual({p.name for p in folder.iterdir()}, {"about.toml", "check", "update"})
+
+    def test_same_header(self):
+        """Each script starts the same way: -u finds a typo in a variable, and
+        pipefail makes a failed command in a pipe fail the step. No -e: steps
+        look at exit codes themselves, e.g. fwupdmgr returns 2 for nothing to do."""
+        for path in sorted(STEPS.glob("*/*")):
+            if path.name in ("check", "update"):
+                with self.subTest(file=str(path.relative_to(ROOT))):
+                    self.assertEqual(path.read_text().splitlines()[:2], ["#!/usr/bin/env bash", "set -uo pipefail"])
+
+    def test_steps_readme_is_complete(self):
+        """steps/README.md is the reference for step authors: every key of
+        about.toml and every variable that the core gives a step."""
+        text = (STEPS / "README.md").read_text()
+        variables = set(re.findall(r"\b(HAUSMEISTER_[A-Z_]+)=", "".join(p.read_text() for p in SRC.glob("*.py"))))
+        self.assertTrue(variables)
+        for name in [f.name for f in dataclasses.fields(About)] + sorted(variables | {"SUDO"}):
+            with self.subTest(name=name):
+                self.assertIn(f"`{name}`", text)
 
     def test_order(self):
         """A step that needs another step runs right after it. Only the

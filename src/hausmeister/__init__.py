@@ -11,7 +11,7 @@ LAYERS = (
     "system",  # paths, messages, files, quiet subprocesses
     "term",  # colours and keys on the terminal
     "distro",  # /etc/os-release
-    "steps",  # the step folder contract: info.toml, check, environment
+    "steps",  # the step folder contract: about.toml, check, environment
     "config",  # config.toml: [general] and [select]
     "selfupdate",  # git fetch and checkout of the newest v* tag
     "tmux",  # start or attach the tmux session

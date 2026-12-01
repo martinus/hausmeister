@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
+set -uo pipefail
 # gh extension upgrade --all fails when no extension is installed.
 [ -n "$(gh extension list 2>/dev/null)" ]

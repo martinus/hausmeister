@@ -29,7 +29,8 @@ CI runs all of them. Run them before you say that a change is done.
 hausmeister.py          the launcher. Its path is fixed: the symlink in ~/.local/bin, tmux and the
                         self-update of older versions start it. It only calls cli.main.
 src/hausmeister/        the core, one module per concern, in layers (table below)
-steps/<id>/             the built-in steps: info.toml, update, optional check
+steps/<id>/             the built-in steps: about.toml, update, optional check. steps/README.md is the
+                        contract for step authors
 tests/test_*.py         unittest. tests/support.py puts src/ on sys.path
 tests/fixtures/         small sample steps for the tests. No test runs a real package manager.
 ```
@@ -44,7 +45,7 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | `system.py` | Paths of the clone and the XDG folders, `warn`, `write_all`, `write_atomic`, `run_quiet` | all |
 | `term.py` | Colours, cbreak mode, reading keys | `test_tmux_menu`, `test_then` |
 | `distro.py` | `/etc/os-release`, `VERSION_ID`, Fedora Atomic | `test_distro` |
-| `steps.py` | The step contract: `Info` (info.toml keys), `Step`, `State`, `Status`, loading, `needs`, checks, `base_env` | `test_steps`, `test_builtin_steps` |
+| `steps.py` | The step contract: `About` (about.toml keys), `Step`, `State`, `Status`, loading, `needs`, checks, `base_env` | `test_steps`, `test_builtin_steps` |
 | `config.py` | config.toml: `General` (the `[general]` settings), `[select]`, the rewrite of `[select]` | `test_config_select`, `test_tmux_menu` |
 | `selfupdate.py` | git fetch and checkout of the newest `v*` tag, restart with `exec` | `test_self_update` |
 | `tmux.py` | Start or attach the tmux session, window name, run in progress | `test_tmux_menu`, `test_self_update` |
@@ -62,9 +63,9 @@ Lowest layer first. A module imports only modules above it in this table. The or
 
 | You want to | Change |
 | --- | --- |
-| Update one more tool | Only a new folder `steps/<id>/`, see "Own steps" in README.md. Add a row to the steps table in README.md, in run order (a test checks it), and to the table in PLAN.md. The core knows nothing about specific tools. |
-| Add a key to info.toml | A field in `Info` in `steps.py`. Loading and type checks follow from it. Rows in PLAN.md and README.md. |
-| Give the steps a new variable | `base_env()` in `steps.py` for check and update, `Runner.run_step()` for update only. Rows in PLAN.md and README.md. |
+| Update one more tool | Only a new folder `steps/<id>/`, see [steps/README.md](steps/README.md). Add a row to the steps table in README.md, in run order (a test checks it), and to the table in PLAN.md. The core knows nothing about specific tools. |
+| Add a key to about.toml | A field in `About` in `steps.py`. Loading and type checks follow from it. Rows in PLAN.md and steps/README.md (a test checks it). |
+| Give the steps a new variable | `base_env()` in `steps.py` for check and update, `Runner.run_step()` for update only. Rows in PLAN.md and steps/README.md (a test checks it). |
 | Add a `[general]` setting | A field in `General` in `config.py`, then use `config.general.<name>` in `cli.py`. The config section of README.md. |
 | Explain a failure for all steps | `core_reason()` in `runner.py` |
 | Show something in the overview | `render_overview()` in `overview.py`. The tests compare the whole text. |
@@ -117,6 +118,8 @@ Conventions:
   second run. exec drops the lock, and the restarted process takes it again.
 * **tmux** gives a new session the environment of its server. `start_tmux` passes `PATH`, `HAUSMEISTER_UPDATED` and
   the self-update result (`HAUSMEISTER_SELF`) with `-e`.
+* **Step scripts start with `#!/usr/bin/env bash` and `set -uo pipefail`.** No `-e`: steps handle exit codes
+  themselves. `test_builtin_steps` checks the header, and that a step folder has only `about.toml`, `check`, `update`.
 * **Never a release upgrade.** No step may call `dnf system-upgrade`, `rpm-ostree rebase`, `do-release-upgrade` or
   set `--releasever`. `test_builtin_steps` looks for these words, and the runner fails a step that changed
   `VERSION_ID`.

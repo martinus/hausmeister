@@ -50,7 +50,7 @@ def make_step(
     folder = root / step_id
     folder.mkdir(parents=True)
     if info is not None:
-        write(folder / "info.toml", info)
+        write(folder / "about.toml", info)
     if update is not None:
         write(folder / "update", "#!/usr/bin/env bash\n" + update, executable=True)
     if check is not None:

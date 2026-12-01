@@ -44,19 +44,19 @@ class LoadStepTest(unittest.TestCase):
         )
 
     def test_no_info(self):
-        self.assertEqual(self.load(info=None).broken, "no info.toml")
+        self.assertEqual(self.load(info=None).broken, "no about.toml")
 
     def test_wrong_toml(self):
-        self.assertTrue(self.load(info="name = \n").broken.startswith("info.toml: "))
+        self.assertTrue(self.load(info="name = \n").broken.startswith("about.toml: "))
 
     def test_no_name(self):
-        self.assertEqual(self.load(info='description = "x"\n').broken, "info.toml: name is missing")
+        self.assertEqual(self.load(info='description = "x"\n').broken, "about.toml: name is missing")
 
     def test_wrong_type(self):
-        self.assertEqual(self.load(info='name = "N"\nsudo = "yes"\n').broken, "info.toml: sudo must be true or false")
+        self.assertEqual(self.load(info='name = "N"\nsudo = "yes"\n').broken, "about.toml: sudo must be true or false")
 
     def test_bool_is_not_an_integer(self):
-        self.assertEqual(self.load(info='name = "N"\norder = true\n').broken, "info.toml: order must be an integer")
+        self.assertEqual(self.load(info='name = "N"\norder = true\n').broken, "about.toml: order must be an integer")
 
     def test_unknown_contract(self):
         self.assertIn("unknown contract 2", self.load(info='name = "N"\ncontract = 2\n').broken)
@@ -74,10 +74,18 @@ class LoadStepTest(unittest.TestCase):
         (folder / "check").chmod(0o644)
         self.assertEqual(load_step(folder).broken, "check is not executable")
 
+    def test_old_name_still_works(self):
+        """Own steps of v0.3.0 and before have info.toml."""
+        folder = make_step(self.tmp, "s", info=None)
+        write(folder / "info.toml", 'name = "Old"\nsudo = "yes"\n')
+        step = load_step(folder)
+        self.assertEqual(step.warnings, ["rename info.toml to about.toml, the old name will stop working"])
+        self.assertEqual(step.broken, "info.toml: sudo must be true or false")
+
     def test_unknown_key_warns(self):
         step = self.load(info='name = "N"\nsudoo = true\n')
         self.assertEqual(step.broken, "")
-        self.assertEqual(step.warnings, ["unknown key 'sudoo' in info.toml"])
+        self.assertEqual(step.warnings, ["unknown key 'sudoo' in about.toml"])
 
 
 class LoadStepsTest(unittest.TestCase):
@@ -150,7 +158,7 @@ class EvaluateTest(unittest.TestCase):
         self.assertEqual(
             (steps["missing"].state, steps["missing"].detail), (State.NOT_INSTALLED, "missing hausmeister-test-missing")
         )
-        self.assertEqual((steps["broken"].state, steps["broken"].detail), (State.BROKEN, "no info.toml"))
+        self.assertEqual((steps["broken"].state, steps["broken"].detail), (State.BROKEN, "no about.toml"))
 
     def test_check_gets_environment(self):
         make_step(

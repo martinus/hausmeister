@@ -172,12 +172,12 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(s.result(), {"dnf": True, "apt": False, "rustup": True, "mine": False})
 
     def test_lines(self):
-        self.steps[3].detail = "no info.toml"
+        self.steps[3].detail = "no about.toml"
         lines = Selection(self.steps, {"dnf"}).lines()
         self.assertTrue(lines[0].startswith("[x] dnf "))
         self.assertTrue(lines[1].startswith("[ ] apt "))
         self.assertTrue(lines[1].endswith("not installed"))
-        self.assertTrue(lines[3].endswith("broken: no info.toml"))
+        self.assertTrue(lines[3].endswith("broken: no about.toml"))
 
     def test_no_steps(self):
         s = Selection([], set())

@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
+set -uo pipefail
 # Only when you added a remote with --user.
 [ -n "$(flatpak remotes --user --columns=name 2>/dev/null)" ]
