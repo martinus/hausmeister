@@ -1,7 +1,7 @@
 """One `hausmeister update` run, from finding the steps to the overview:
-discover the steps, choose the ones to run, get root access, run them, write
-the run folder and show the overview. cli.py does what comes before (self-
-update, tmux, first-run selection) and after (--then, the menu)."""
+discover the steps, get root access, run the ones that apply, write the run
+folder and show the overview. cli.py does what comes before (self-update,
+tmux) and after (--then, the menu)."""
 
 import contextlib
 import dataclasses
@@ -18,7 +18,7 @@ from hausmeister.overview import RunInfo, Stop, product, render_overview
 from hausmeister.power import RunEnd, no_sleep
 from hausmeister.runner import CtrlC, Result, Runner
 from hausmeister.selfupdate import SelfUpdate
-from hausmeister.steps import State, Status, Step, base_env, evaluate, load_steps
+from hausmeister.steps import Status, Step, base_env, evaluate, load_steps
 from hausmeister.sudo import SudoAnswer, SudoKeepAlive, get_sudo
 from hausmeister.system import SCRIPT, warn, write_all
 from hausmeister.term import use_colours
@@ -38,19 +38,6 @@ def discover(
     env = base_env(distro)
     evaluate(steps, env)
     return distro, steps, env
-
-
-def steps_to_run(steps: list[Step], selection: dict[str, bool] | None) -> tuple[list[Step], list[str]]:
-    """The steps that run, see skip_reason(), and notes for the overview."""
-    reasons = {s.id: skip_reason(s, selection) for s in steps}
-    to_run = [s for s in steps if not reasons[s.id]]
-    if selection is None:
-        return to_run, ["No selection saved, so the preselected steps ran. Run hausmeister steps --select to choose."]
-    new = [s.id for s in steps if s.state == State.INSTALLED and s.id not in selection]
-    if not new:
-        return to_run, []
-    noun = "step" if len(new) == 1 else "steps"
-    return to_run, [f"{len(new)} new {noun}: {', '.join(new)}. Run hausmeister steps --select."]
 
 
 @dataclasses.dataclass
@@ -98,13 +85,12 @@ def run_update(
     ostree_booted: Path = OSTREE_BOOTED,
     out_fd: int = 1,
     runs_dir: Path | None = None,
-    selection: dict[str, bool] | None = None,
     self_result: SelfUpdate | None = None,
     running_version: str = "",
     title: Callable[[str], None] | None = None,
     ask: Callable[[], str] | None = None,
 ) -> RunEnd:
-    """Run the selected steps that apply. With runs_dir, the run gets its own
+    """Run the steps that apply. With runs_dir, the run gets its own
     folder there, see history.py. title(text) shows the progress, e.g.
     "2/7 dnf", and at the end "done". ask() reads a key when you are at the
     terminal, see get_sudo()."""
@@ -113,8 +99,8 @@ def run_update(
     write_all(out_fd, f"{product(running_version)} · {distro.name}\n")
 
     started = datetime.datetime.now()
-    to_run, notes = steps_to_run(steps, selection)
-    info = RunInfo(distro, steps, started, notes, running_version)
+    to_run = [s for s in steps if not skip_reason(s)]
+    info = RunInfo(distro, steps, started, running_version)
     record = RunRecord(new_run_dir(runs_dir, started) if runs_dir else None, info)
     first = [self_line(self_result)] if self_result else []
     record.save(first, None, started, "Not finished: no step has started.", "not finished")

@@ -13,7 +13,7 @@ LAYERS = (
     "distro",  # /etc/os-release
     "steps",  # the step folder contract: about.toml, condition, environment
     "explain",  # hausmeister steps: the run order, and why a step does not run
-    "config",  # config.toml: [general] and [select]
+    "config",  # config.toml: [general]
     "selfupdate",  # git fetch and checkout of the newest v* tag
     "tmux",  # start or attach the tmux session
     "sudo",  # sudo -v once, keep it alive
@@ -22,7 +22,6 @@ LAYERS = (
     "overview",  # the table and the notes at the end of a run
     "history",  # the run folders: logs, overview.txt, summary.txt
     "power",  # no sleep during the run, reboot, power off, the end menu
-    "selection",  # the checkbox UI to choose the steps
     "update",  # one `hausmeister update` run from start to end
     "cli",  # argparse and main()
 )

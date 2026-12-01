@@ -328,7 +328,7 @@ class UpdateCommandTest(unittest.TestCase):
 
     def test_all_ok(self):
         steps = self.tmp / "steps"
-        make_step(steps, "ok", info='description = "Off by default"\npreselect = false\n', update="exit 1\n")
+        make_step(steps, "unused", update="exit 1\n", condition="exit 1\n")
         code, out = self.update(steps)
         self.assertEqual(code, 0)
         self.assertIn(" No step applies on this machine.", out)

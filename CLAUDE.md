@@ -45,7 +45,7 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | `distro.py` | `/etc/os-release`, `VERSION_ID`, Fedora Atomic | `test_distro` |
 | `steps.py` | The step contract: `About` (about.toml keys), `Step`, `State`, `Status`, loading, `when_installed`, conditions, the run order (phase folders, `after`), `base_env` | `test_steps`, `test_builtin_steps` |
 | `explain.py` | `hausmeister steps`: the run order, and `skip_reason()`, the one place that decides if a step runs | `test_explain` |
-| `config.py` | config.toml: `General` (the `[general]` settings), `[select]`, the rewrite of `[select]` | `test_config_select`, `test_tmux_menu` |
+| `config.py` | config.toml: `General` (the `[general]` settings) | `test_tmux_menu` |
 | `selfupdate.py` | git fetch and checkout of the newest `v*` tag, restart with `exec` | `test_self_update` |
 | `tmux.py` | Start or attach the tmux session, window name, run in progress | `test_tmux_menu`, `test_self_update` |
 | `sudo.py` | `sudo -v` once, the question when sudo gets no password (`get_sudo`), keep the cache alive | `test_sudo` |
@@ -54,9 +54,8 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | `overview.py` | `RunInfo`, the overview text and the summary line. Pure text. | `test_runner`, `test_overview_logs` |
 | `history.py` | The run folders, `RunRecord` (overview.txt, summary.txt), `hausmeister log` | `test_run_history` |
 | `power.py` | No sleep during the run, reboot, power off, the end menu, `--then`, `RunEnd` | `test_then`, `test_tmux_menu` |
-| `selection.py` | The checkbox UI in curses. Logic in `Selection` | `test_config_select` |
 | `update.py` | One update run: discover, choose, root access, run, overview | `test_runner`, `test_sudo`, `test_downloads` |
-| `cli.py` | argparse, `main()`, the phases of `hausmeister update` | `test_tmux_menu`, `test_config_select`, `test_then` |
+| `cli.py` | argparse, `main()`, the phases of `hausmeister update` | `test_tmux_menu`, `test_then` |
 
 ## Where new code goes
 

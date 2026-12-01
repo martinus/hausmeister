@@ -2,6 +2,7 @@
 script and fake exec and run functions: nothing starts the real tmux,
 systemctl."""
 
+import io
 import os
 import pty
 import sys
@@ -17,8 +18,9 @@ from support import write
 
 from hausmeister.cli import main
 from hausmeister.config import General, config_path, load_config, read_config
+from hausmeister.history import run_lock_path
 from hausmeister.power import MENU, RunEnd, end_menu, menu_text
-from hausmeister.system import SCRIPT
+from hausmeister.system import SCRIPT, try_lock
 from hausmeister.term import read_key
 from hausmeister.tmux import show_run_in_progress, start_tmux
 
@@ -250,7 +252,6 @@ class MainTest(unittest.TestCase):
         self.enterContext(mock.patch("hausmeister.cli.version", return_value="v0.0.0"))
         update = self.enterContext(mock.patch("hausmeister.cli.run_update", return_value=RunEnd(1, False)))
         end_menu = self.enterContext(mock.patch("hausmeister.cli.end_menu"))
-        self.select_and_save = self.enterContext(mock.patch("hausmeister.cli.select_and_save", return_value={}))
         self.assertEqual(main(["update"]), 1)
         update.assert_called_once()
         self.assertEqual(update.call_args.kwargs["runs_dir"], tmp / "state" / "hausmeister" / "runs")
@@ -269,6 +270,23 @@ class MainTest(unittest.TestCase):
         self.assertTrue(end_menu.call_args.args[3])  # colours: isatty is True, TERM is set in setUp
         _, end_menu = self.run_main(None, stdin_is_tty=False)
         end_menu.assert_not_called()
+
+
+class RunLockTest(unittest.TestCase):
+    def test_another_run_holds_the_lock(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(tmp), XDG_STATE_HOME=str(tmp)))
+        self.enterContext(mock.patch.object(os, "geteuid", return_value=1000))
+        self.enterContext(mock.patch.object(os, "isatty", return_value=False))
+        stderr = self.enterContext(mock.patch("sys.stderr", new=io.StringIO()))
+        self_update = self.enterContext(mock.patch("hausmeister.cli.run_self_update"))
+        update = self.enterContext(mock.patch("hausmeister.cli.run_update"))
+        with try_lock(run_lock_path()) as held:
+            self.assertTrue(held)
+            self.assertEqual(main(["update"]), 1)
+        update.assert_not_called()
+        self_update.assert_not_called()  # never change the step files under a run
+        self.assertIn("another run is in progress", stderr.getvalue())
 
 
 class ReadKeyTest(unittest.TestCase):

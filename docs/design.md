@@ -92,9 +92,8 @@ The window name shows the progress: `2/7 dnf`, then `done`, `1 failed` or `stopp
 ### Which steps run
 
 1. Load the step folders, in `steps/<NN_phase>/<id>/`.
-2. Keep the steps selected in `[select]`. A step that is not there is new and does not run. The overview names it.
-3. Check `when_installed`, then run the `condition` files, in parallel threads.
-4. Sort by phase, in the order of the phase folders, and by `after` within a phase, else by id.
+2. Check `when_installed`, then run the `condition` files, in parallel threads. Each step that applies runs.
+3. Sort by phase, in the order of the phase folders, and by `after` within a phase, else by id.
 
 This comes before the sudo prompt, so hausmeister asks for the password only when a step that runs needs it.
 `hausmeister steps` shows the same decisions, from the same `skip_reason()`.
@@ -202,46 +201,6 @@ Only one run at a time: `hausmeister update` takes a lock on `run.lock` in the s
 If another process has it, it attaches to that run or says that one is in progress. The kernel drops the lock when
 the process ends, also after a crash.
 
-## Choosing the steps
-
-`hausmeister steps --select` shows all steps by phase, with checkboxes, and saves the choice in `config.toml`. It does
-not start an update.
-
-```text
- hausmeister · select steps · Fedora Linux 44 · saves to ~/.config/hausmeister/config.toml
-
- prepare
-   [x] btrfs-snapshot  A read-only btrfs snapshot of / before the updates. Keeps the last 7 days.  sudo
-
- system
-   [ ] apt             not installed, missing apt-get                sudo
- > [x] dnf             System packages, with dnf upgrade. Stays in the current release.  sudo
-   [x] fwupd           Checks for firmware updates, installs nothing  sudo
-
- tools
-   [x] flatpak-system  Flatpak apps installed for all users          sudo
-   [ ] flatpak-user    not in use here, its condition says no
-   [x] rustup          Rust toolchains
-   [x] cargo           Programs installed with cargo install, with cargo-update  after rustup
-
-   System packages, with dnf upgrade. Stays in the current release.
- ↑↓/jk move · space toggle · a all · n none · enter save · q cancel
-```
-
-- A step is "installed", "not installed" (`when_installed`), "not in use" (`condition`) or "broken". You can select a
-  step that does not apply, so it runs when it applies later.
-- The first run opens the list before the first update, with the steps selected that apply and have
-  `preselect = true`. Without a terminal, those run, and nothing is saved.
-- A step that is not in `[select]` is new, from a new release. It does not run until you
-  select it: an update never starts something you did not choose.
-- Without a terminal, or when curses cannot start, it says so: then you edit `[select]` by hand. Up to v0.6.0 a
-  numbered text list took its place.
-
-The config is yours, with your comments. `--select` rewrites only the text of the `[select]` table, from its header
-to the next table, and only if the new file reads back with the same selection. All other lines stay byte for byte.
-It writes a temporary file and renames it, so a crash cannot leave half a config, and a symlink into your dotfiles
-stays a symlink.
-
 ## Decisions
 
 | Question | Decision | Reason |
@@ -254,23 +213,21 @@ stays a symlink.
 | Self-update from tags or from `main`? | Tags | A broken commit on `main` cannot break all your machines. |
 | Own steps? | No. Up to v0.5.1 a folder in `~/.config/hausmeister/steps/<id>/` added a step or replaced a built-in one. Now all steps are in the clone. A new step is a pull request. | Not needed, and it cost code: a second place to load from, the rule for replacing, and the keys of old steps kept alive with warnings. The steps in the clone always match the core of the same release. |
 | Checks for bad step folders? | Only what keeps a run going: a broken step shows red and does not run. No `contract` version, a cycle in `after` breaks the rest of its phase. `test_builtin_steps` finds the rest before a release. | All steps are in the clone, so a mistake in a step folder comes from a commit here, and the tests are the place to find it. |
-| A text list when curses cannot start? | No. Up to v0.6.0 a numbered list took its place. Now hausmeister says to edit `[select]` by hand. | curses comes with Python on Fedora and Ubuntu, so the list only failed with an unknown `TERM` or without a terminal. `[select]` is a short TOML table you can edit. |
-| After `hausmeister steps --select`, start the update? | No. Save and stop. | You run `hausmeister update` when you want it. |
-| How to choose the steps? | `hausmeister steps --select`. Up to v0.3.0 it was `update --config`. | It does not update anything. `hausmeister steps` shows the same list, by phase and in run order, to read; `--select` adds the checkboxes. Both name the file of the selection. |
-| Options? | Only `--then` and `--select`. Everything else is in the config. No dry run. | `hausmeister steps` shows what would run. The tests cover the core, and you can run each step by hand. |
+| Choose the steps? | No. Each step that applies runs. Up to v0.7.0 `hausmeister steps --select` showed a checkbox list in curses and saved the choice in `[select]` of the config, and the key `preselect` said what the first run selected. | A step applies only when its tool is installed, so the list was a second answer to the same question. It cost a curses UI, a byte-preserving rewrite of the config, the first-run flow and a rule for new steps. To turn a step off, remove its tool. If that is ever not enough, a list of steps to skip in `[general]` is a few lines. |
+| Options? | Only `--then`. Everything else is in the config. No dry run. | `hausmeister steps` shows what would run. The tests cover the core, and you can run each step by hand. |
 | `apt-get full-upgrade` or `upgrade`? | `full-upgrade` | Both stay in the current release. You watch the run in tmux and can stop it. |
-| Install firmware updates? | No. `fwupd` only reports them, and is selected by default. | Firmware updates can need a reboot, so you install them yourself. |
+| Install firmware updates? | No. `fwupd` only reports them. | Firmware updates can need a reboot, so you install them yourself. |
 | A `pip` step? | No | `pip install --user` fails on Ubuntu 24.04 (PEP 668). pipx and uv cover your own Python tools. |
 | End of a run? | A menu: reboot, power off, quit | Useful after a kernel update, like in topgrade. Up to v0.2.0 it also had `s` for a shell in the pane. Nobody used it. |
 | Reboot when nobody is there? | `--then`, an option per run, not a config setting. Not after a failure. A countdown of 30 s. | You decide each time when you can leave the machine. A failure stays on the screen. The countdown is the last chance to stop it. |
 | Keep the logs of more than one run? | The last 10, each in its own folder with the overview | After a reboot from the end menu, the overview on the screen is gone. `hausmeister log` shows it again. |
-| Config file? | One file. `hausmeister steps --select` rewrites only `[select]`. | Your comments and settings stay untouched. |
+| Config file? | One file, `[general]` only. hausmeister never writes it. | Your comments and settings stay untouched. |
 | Name of the step's metadata file? | `about.toml`. Up to v0.3.0 it was `info.toml`. | Sorted by name, it comes first, before `condition` and `update`, in every locale. |
-| A `name` for each step? | No, up to v0.3.0 there was one. The folder name is the only name, and `about.toml` is optional. | The names mostly said the id again, e.g. `dnf` and "System packages (dnf)". The `description` says what a step updates, in the selection UI where you choose. A step can be just an `update` script. |
+| A `name` for each step? | No, up to v0.3.0 there was one. The folder name is the only name, and `about.toml` is optional. | The names mostly said the id again, e.g. `dnf` and "System packages (dnf)". The `description` says what a step updates. A step can be just an `update` script. |
 | Same header in each step script? | Yes: `#!/usr/bin/env bash` and `set -uo pipefail`, checked by a test. No `-e`. The core does not add it. | `-u` finds typos, `pipefail` failed pipes. Steps check exit codes themselves, e.g. `fwupdmgr` returns 2 for nothing to do. A step must also run by hand and in any language, so the core cannot wrap it. |
 | Run order? | Phases, and `after` within a phase. Up to v0.3.0 it was a number per step, `order`. | The numbers were magic, and a rule like "cargo after rustup" only lived in a test. Phases say why a step runs early or late, e.g. a snapshot before any update. `after` says what a step uses. Most steps need neither. |
 | Where is the phase of a step? | In the folder: `steps/02_system/dnf/`. The phases run in the order of the folder names. Up to v0.5.1 it was the key `phase` in `about.toml`, with a fixed list of phases in the code. | `ls steps/*` shows the run order. A new phase is a new folder, not a change of the code. The numbers are back, but only four, on folders you see, and they order phases, not steps. A test checks the names, so a typo can't hide a step. |
-| Names of the keys? | `when_installed`, `preselect` and the file `condition`, up to v0.3.0 `needs`, `default` and `check`. `after` like `After=` in systemd. | `needs` sounded like an order between steps. `when_installed` says it is about programs, and matches the state "not installed". `check` could mean "check for updates". |
+| Names of the keys? | `when_installed` and the file `condition`, up to v0.3.0 `needs` and `check`. `after` like `After=` in systemd. | `needs` sounded like an order between steps. `when_installed` says it is about programs, and matches the state "not installed". `check` could mean "check for updates". |
 | Where do the snapshots go? | On the top level of the btrfs, next to the root subvolume, in `hausmeister-snapshots/`. `btrfs-snapshot` mounts the top level for the time of the step. | Not under `/`: `du`, backups and `locate` would walk 7 copies of the system, and after a rollback the snapshots would stay inside the old root. Next to `root`, a rollback is a rename. |
 | Does a failed snapshot stop the run? | No. Like any failed step, it shows in the overview, and the updates run. | No special rule for one phase. A broken snapshot step would otherwise block every update. |
 | License? | MIT | Short and permissive, the same as the other projects. |

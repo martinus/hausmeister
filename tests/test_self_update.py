@@ -171,15 +171,11 @@ class RestartEndToEndTest(GitTestCase):
         core["hausmeister.py"] = (ROOT / "hausmeister.py").read_text()
         core[".gitignore"] = (ROOT / ".gitignore").read_text()  # __pycache__/ is no local change
         module = "src/hausmeister/update.py"
-        note = "No selection saved, so the preselected steps ran."
-        self.assertEqual(core[module].count(note), 1)
+        header = " · {distro.name}\\n"  # the first line of the run
+        self.assertEqual(core[module].count(header), 1)
 
         def tree(release):
-            return core | {
-                module: core[module].replace(
-                    note, f"No selection saved, so the preselected steps ran ({release} code)."
-                )
-            }
+            return core | {module: core[module].replace(header, f" · {{distro.name}} ({release} code)\\n")}
 
         clone = self.make_clone(self.make_origin(["v0.1.0", "v0.2.0"], tree), "v0.1.0")
         env = dict(os.environ, XDG_CONFIG_HOME=str(self.tmp / "config"), XDG_STATE_HOME=str(self.tmp / "state"))
