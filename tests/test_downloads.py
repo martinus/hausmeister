@@ -4,9 +4,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import FEDORA_44, load, make_step, write
+from support import FEDORA_44, make_step, write
 
-hm = load()
+from hausmeister.downloads import Downloads, parse_ingress
+from hausmeister.update import run_update
 
 
 class FakeSystemd:
@@ -49,7 +50,7 @@ class DownloadsTest(unittest.TestCase):
         return downloads if downloads.start(self.cgroup) else None
 
     def downloads(self, systemd):
-        return hm.Downloads("hausmeister_42", systemd, wait=0.2, proc=self.proc)
+        return Downloads("hausmeister_42", systemd, wait=0.2, proc=self.proc)
 
     def test_start(self):
         systemd = FakeSystemd(self.proc)
@@ -147,7 +148,7 @@ class DownloadsTest(unittest.TestCase):
         self.assertEqual(downloads.services, set())
 
     def test_no_systemd(self):
-        downloads = hm.Downloads("hausmeister_42", mock.Mock(side_effect=OSError))
+        downloads = Downloads("hausmeister_42", mock.Mock(side_effect=OSError))
         self.assertEqual(downloads.counters([]), {})
         self.assertIsNone(downloads.received_since({}))
 
@@ -155,7 +156,7 @@ class DownloadsTest(unittest.TestCase):
         text = (
             "Id=a.slice\nInvocationID=x\nIPIngressBytes=12\n\nIPIngressBytes=[no data]\nInvocationID=\nId=b.service\n"
         )
-        self.assertEqual(hm.parse_ingress(text), {"a.slice": ("x", 12), "b.service": ("", 0)})
+        self.assertEqual(parse_ingress(text), {"a.slice": ("x", 12), "b.service": ("", 0)})
 
 
 class UpdateWithDownloadsTest(unittest.TestCase):
@@ -164,8 +165,8 @@ class UpdateWithDownloadsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.os_release = write(self.tmp / "os-release", FEDORA_44)
-        self.enterContext(mock.patch.object(hm, "SUDO_VALIDATE", ["true"]))
-        self.enterContext(mock.patch.object(hm, "SUDO_REFRESH", ["true"]))
+        self.enterContext(mock.patch("hausmeister.sudo.SUDO_VALIDATE", ["true"]))
+        self.enterContext(mock.patch("hausmeister.sudo.SUDO_REFRESH", ["true"]))
         self.enterContext(mock.patch("sys.stderr", new=self.enterContext(tempfile.TemporaryFile(mode="w+"))))
         self.counter = self.tmp / "counter"
         self.counter.write_text("0")
@@ -175,13 +176,13 @@ class UpdateWithDownloadsTest(unittest.TestCase):
             systemd.ingress["hausmeister_42.slice"] = int(self.counter.read_text())
             return systemd(command, **kwargs)
 
-        downloads = hm.Downloads("hausmeister_42", run, proc=self.tmp / "proc")
-        self.enterContext(mock.patch.object(hm, "start_downloads", lambda: downloads))
+        downloads = Downloads("hausmeister_42", run, proc=self.tmp / "proc")
+        self.enterContext(mock.patch("hausmeister.update.start_downloads", lambda: downloads))
         self.systemd = systemd
 
     def update(self, steps):
         with tempfile.TemporaryFile() as out:
-            hm.update([steps], self.os_release, self.tmp / "x", out.fileno())
+            run_update([steps], self.os_release, self.tmp / "x", out.fileno())
             out.seek(0)
             return out.read().decode()
 

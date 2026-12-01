@@ -2,7 +2,7 @@
 
 ## Goal and scope
 
-Version 1 of `hausmeister` updates the system and the selected tools with one command: `hausmeister update`. It works like `topgrade`, but the core is one pure Python file, and each update step is a small folder with executable scripts.
+Version 1 of `hausmeister` updates the system and the selected tools with one command: `hausmeister update`. It works like `topgrade`, but the core is plain Python without dependencies, and each update step is a small folder with executable scripts.
 
 Version 1 does these things:
 
@@ -180,9 +180,9 @@ More steps can come later as folders, with no change to the core. Examples: Heli
 
 hausmeister is a git clone. It updates itself to the newest release tag and then restarts with the new code.
 
-One checkout updates everything in the clone: `hausmeister.py` and all built-in step folders in `steps/`. Thus the core and the steps always come from the same release, and a new step contract version never meets old steps. Your own steps in `~/.config/hausmeister/steps/` are not part of the clone, so the self-update never changes them.
+One checkout updates everything in the clone: the core in `hausmeister.py` and `src/hausmeister/`, and all built-in step folders in `steps/`. Thus the core and the steps always come from the same release, and a new step contract version never meets old steps. Your own steps in `~/.config/hausmeister/steps/` are not part of the clone, so the self-update never changes them.
 
-The restart is possible because Python reads and compiles `hausmeister.py` at start: the running process does not need the file on disk after that. The step files are read only when they run, so the self-update must come before the first step. After the restart, the new core runs the new steps.
+The restart is possible because Python reads and compiles all modules of the core at start: the running process does not need the files on disk after that. So no module may import another one inside a function. `hausmeister.py` sets `sys.dont_write_bytecode`: Python checks a `.pyc` file by the time and size of its source, and a module of the same size, checked out in the same second, would run the old code after the restart. The step files are read only when they run, so the self-update must come before the first step. After the restart, the new core runs the new steps.
 
 1. If `self_update = false` is in the config, or `HAUSMEISTER_UPDATED=1` is in the environment, skip this part.
 2. Find the repository: the folder of `Path(__file__).resolve()`. `resolve()` follows the symlink in `~/.local/bin`.
@@ -197,7 +197,7 @@ The overview shows the change, for example "self: v0.3.0 → v0.4.0". If the new
 
 ### 2. Start tmux
 
-1. If `$TMUX` is set, you are already in tmux. Continue in the current pane. The re-exec in item 3 uses this check too, so it needs no extra option.
+1. If `$TMUX` is set, you are already in tmux. Continue in the current pane. The re-exec in item 3 uses this check too, so it needs no extra option. Only if a run is in progress in the session `hausmeister` and this pane is not in it, switch to that session (`tmux switch-client`) instead: there is never a second run, and the self-update skips too.
 2. If a session with the name `hausmeister` exists, attach to it (`tmux attach -t hausmeister`). A run is already in progress, so do not start a second one.
 3. Otherwise replace the process with `os.execvp`: `tmux new-session -s hausmeister -e PATH=$PATH -e HAUSMEISTER_UPDATED=1 <python> <hausmeister.py> update [options]`. The second `-e` prevents a second self-update check inside tmux. The options, e.g. `--then reboot`, go along.
 4. If tmux is not installed, or `tmux = false` is in the config, or stdin is not a terminal (tmux needs one), run in the current terminal and show a short note.
@@ -234,7 +234,7 @@ This part runs inside tmux. On Fedora and Ubuntu, sudo stores the cache per term
 4. Run `update` with stdout and stderr on a new pseudo-terminal (`pty.openpty`), so progress bars work. stdin and the controlling terminal stay the ones of hausmeister, so prompts and `Ctrl-C` reach the step directly. Do not use `pty.spawn`: it makes the new pseudo-terminal the controlling terminal of the step, and then `sudo -n` does not find the cached password (see part 4). The output goes directly to the screen. hausmeister also copies it to `<step>.log` in the folder of the run (see [Run history](#run-history)) and keeps the last 40 lines in memory.
 5. Record the exit code (`os.waitstatus_to_exitcode`), the duration, the first line of the reason file, the first line of the note file, and if the reboot file exists.
 6. If the step fails, continue with the next step. Do not ask.
-7. `Ctrl-C` stops the current step and marks it as "cancelled". A second `Ctrl-C` in 2 seconds stops the full run. The overview comes in both cases.
+7. `Ctrl-C` stops the current step and marks it as "cancelled". A second `Ctrl-C` in 2 seconds stops the full run, also when it comes in the next step or between two steps: most tools end on the first one. The overview comes in both cases. hausmeister only notes the time of each press, the step gets the signal from the terminal itself.
 8. After each step, read `VERSION_ID` again. If it changed, mark the step as failed with the reason "The distribution release changed." This must never happen, so this check finds a wrong step at once.
 
 ### 6. Show the overview
@@ -322,6 +322,8 @@ Each run gets its own folder, `~/.local/state/hausmeister/runs/<date>T<time>/`, 
 
 hausmeister writes `overview.txt` and `summary.txt` at the start of the run and before each step too, with a note like "Not finished: dnf started at 04:19:31 and has not ended." When the machine crashes or hangs during a run, the overview shows how far it came. At the end of the run, the full overview replaces it.
 
+Only one run at a time: `hausmeister update` takes a lock on `~/.local/state/hausmeister/run.lock` before the self-update, and holds it until the run ends. If another process holds it, it attaches to the tmux session of that run, or says that a run is in progress and stops. So the self-update never changes the step files under a running run, also from another window of the tmux session. The kernel drops the lock when the process ends, also after a crash.
+
 hausmeister keeps the last 10 runs and removes the older folders. Only folders with a run name count, other files in `runs/` stay. Up to v0.1.2, hausmeister kept only the last run in `last-run/`. The first run with the new version removes the logs there, and the folder when it is empty.
 
 ## Selection UI and config file
@@ -373,9 +375,10 @@ fwupd = true
 - Location: `$XDG_CONFIG_HOME/hausmeister/config.toml`. If `$XDG_CONFIG_HOME` is not set, use `~/.config`.
 - Read with `tomllib`.
 - `[select]` has one line per step: the step id and `true` or `false`.
-- `update --config` rewrites only the text of the `[select]` table: from the `[select]` line to the next table header or the end of the file. Empty lines and comments at the end of that part belong to the next table and stay. All other lines, with your comments, stay byte for byte. If the table is missing, add it at the end.
+- `update --config` rewrites only the text of the `[select]` table, and only if the new file reads back with the same selection. A selection in another form, e.g. `select = { dnf = true }`, stays as it is, with a warning.
+- It rewrites only the text of the `[select]` table: from the `[select]` line to the next table header or the end of the file. Empty lines and comments at the end of that part belong to the next table and stay. All other lines, with your comments, stay byte for byte. If the table is missing, add it at the end.
 - An entry for a step that is not there now, e.g. an own folder that you moved away, stays in `[select]`.
-- Write to a temporary file, then `os.replace`. A crash cannot leave a half-written config.
+- Write to a temporary file, then `os.replace`. A crash cannot leave a half-written config. If `config.toml` is a symlink, e.g. into a dotfiles repository, the file it points to changes.
 - A step that is not in `[select]` is new, for example from a new release or a new folder of yours. It does not run until you select it.
 
 ## CLI
@@ -399,7 +402,8 @@ The repository holds the core file, the step folders and the tests.
 
 ```text
 hausmeister/
-├── hausmeister.py          # the core, one file
+├── hausmeister.py          # the launcher: puts src/ on sys.path and calls cli.main
+├── src/hausmeister/        # the core, one module per concern, see CLAUDE.md
 ├── steps/
 │   ├── dnf/
 │   │   ├── info.toml
@@ -416,19 +420,7 @@ hausmeister/
 └── LICENSE
 ```
 
-`hausmeister.py` has clear sections. Each section uses only the sections above it:
-
-1. Header: `#!/usr/bin/env python3`, docstring, imports.
-2. Distribution detection.
-3. Step loader: `info.toml`, `needs`, your own steps, broken steps.
-4. Self-update with git.
-5. tmux re-exec.
-6. sudo cache.
-7. Config: read, rewrite the `[select]` table.
-8. Runner: `check` threads, `pty`, step logs, reasons, notes, reboot file, release check.
-9. Overview and end menu.
-10. Selection UI and the text fallback.
-11. CLI: `argparse`, `main()`.
+The core is a package with one module per concern, in layers: each module uses only the modules below it. `LAYERS` in `src/hausmeister/__init__.py` has the order, [CLAUDE.md](CLAUDE.md) says what each module does and where new code goes, and `tests/test_architecture.py` checks the layers and the other rules of the code.
 
 **Install.** Clone the repository, check out the newest release tag and add a symlink:
 
@@ -443,14 +435,14 @@ The checkout of a tag is necessary: on a branch, the self-update treats the clon
 
 **Release.** A release is a `vX.Y.Z` tag on `main`. There are no release files. CI runs the tests, `shellcheck` on all bash step files and the step check below.
 
-**Tests of the core.** Use `unittest` from the standard library. Tests load `hausmeister.py` with `importlib.util.spec_from_file_location`.
+**Tests of the core.** Use `unittest` from the standard library. `tests/support.py` puts `src/` on `sys.path`, the tests import from `hausmeister.<module>`.
 
 - Distribution detection: sample `/etc/os-release` files for Fedora, Fedora Atomic (with a fake `ostree-booted` path), Ubuntu 24.04, Linux Mint and an unknown system.
 - Step loader: `needs` with spaces and `|`, a folder of yours replaces a built-in folder as a whole, broken folders (no `info.toml`, wrong TOML, no `name`, `update` not executable, unknown `contract`), the warning for an unknown key.
 - `check`: exit 0, exit 1, and a check that runs too long (with a short timeout in the test).
 - Runner, with the sample steps in `tests/fixtures/steps/`: success, a failure that does not stop the run, the reason file, the note file, the reboot file, exit code 127, a changed `VERSION_ID` (with a fake `os-release` path).
 - Config: the rewrite of `[select]` keeps all other bytes. A missing table is added at the end. New steps are found.
-- Self-update: a local bare repository with the tags `v0.1.0` and `v0.2.0`. A clone at `v0.1.0` updates to `v0.2.0`, and both `hausmeister.py` and the step folders change. A fake replaces `os.execv`. The skip rules work: local changes, a branch, a remote that is not reachable.
+- Self-update: a local bare repository with the tags `v0.1.0` and `v0.2.0`. A clone at `v0.1.0` updates to `v0.2.0`, and both the core and the step folders change. A fake replaces `os.execv`. The skip rules work: local changes, a branch, a remote that is not reachable.
 - The UI logic (cursor, toggle, all, none) is in a pure class without `curses`.
 
 **Step check.** A test for all built-in step folders: each has a valid `info.toml` with `name`, an executable `update`, and an executable `check` if the file exists. No file contains `system-upgrade`, `offline-upgrade`, `rpm-ostree rebase`, `do-release-upgrade` or `--releasever`.
@@ -485,7 +477,7 @@ All decisions are made.
 | Names of steps? | After the tool (`dnf`, `apt`), not after the distribution | A new distribution needs only new folders. No distribution variants in the files. |
 | Format of `info.toml` and the config? | TOML | In the standard library, has comments, one format for both. YAML is not in the standard library. |
 | Install and self-update? | git clone. Self-update to the newest `v*` tag. | Simpler than a download with a hash check. A rollback is a checkout of the old tag. |
-| What does the self-update change? | The whole clone: `hausmeister.py` and the built-in steps | The core and the steps always come from the same release. Your own steps are outside the clone. |
+| What does the self-update change? | The whole clone: the core and the built-in steps | The core and the steps always come from the same release. Your own steps are outside the clone. |
 | Self-update from tags or from `main`? | Tags | A broken commit on `main` cannot break all your machines. |
 | Own steps? | `~/.config/hausmeister/steps/<id>/` replaces the built-in folder as a whole | Your `check` never runs with a built-in `update`. |
 | After `update --config`, start the update? | No. Save and stop. | You run `hausmeister update` when you want it. |
@@ -497,3 +489,4 @@ All decisions are made.
 | Keep the logs of more than one run? | The last 10, each in its own folder with the overview | After a reboot from the end menu, the overview on the screen is gone. `hausmeister log` shows it again. |
 | Config file? | One file. `update --config` rewrites only `[select]`. | Your comments and settings stay untouched. |
 | License? | MIT | Short and permissive, the same as the other projects. |
+| One file for the core? | No. Up to v0.3.0 it was one file. Since then it is a package in `src/hausmeister/`, and `hausmeister.py` only starts it. | At 1900 lines, nobody could read the one file at once, and nothing kept its sections apart. Now each module has one concern, and a test checks the layers. The install and the symlink stay the same. |

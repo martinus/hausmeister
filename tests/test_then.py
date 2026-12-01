@@ -11,26 +11,28 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import load, write
+from support import write
 
-hm = load()
+from hausmeister.cli import main
+from hausmeister.power import RunEnd, countdown, no_sleep, run_then, systemctl_unattended, then_action
+from hausmeister.term import cbreak, key_within
 
 
 class ThenActionTest(unittest.TestCase):
     def test_actions(self):
-        ok, ok_reboot = hm.RunEnd(0, False), hm.RunEnd(0, True)
-        self.assertEqual(hm.then_action("reboot", ok), ("reboot", ""))
-        self.assertEqual(hm.then_action("poweroff", ok), ("poweroff", ""))
-        self.assertEqual(hm.then_action("reboot-if-needed", ok_reboot), ("reboot", ""))
+        ok, ok_reboot = RunEnd(0, False), RunEnd(0, True)
+        self.assertEqual(then_action("reboot", ok), ("reboot", ""))
+        self.assertEqual(then_action("poweroff", ok), ("poweroff", ""))
+        self.assertEqual(then_action("reboot-if-needed", ok_reboot), ("reboot", ""))
         why = "--then reboot-if-needed: no step needs a reboot."
-        self.assertEqual(hm.then_action("reboot-if-needed", ok), ("", why))
+        self.assertEqual(then_action("reboot-if-needed", ok), ("", why))
 
     def test_not_after_a_failure(self):
-        failed = hm.RunEnd(1, True)
+        failed = RunEnd(1, True)
         for then, word in (("reboot", "reboot"), ("poweroff", "power off"), ("reboot-if-needed", "reboot")):
             with self.subTest(then=then):
                 self.assertEqual(
-                    hm.then_action(then, failed),
+                    then_action(then, failed),
                     ("", f"--then {then}: a step failed or the run was stopped, so no {word}."),
                 )
 
@@ -38,7 +40,7 @@ class ThenActionTest(unittest.TestCase):
 class CountdownTest(unittest.TestCase):
     def countdown(self, wait, seconds=3):
         with tempfile.TemporaryFile() as out:
-            result = hm.countdown(seconds, "Reboot", wait, out.fileno())
+            result = countdown(seconds, "Reboot", wait, out.fileno())
             out.seek(0)
             return result, out.read().decode()
 
@@ -72,11 +74,11 @@ class KeyWithinTest(unittest.TestCase):
     def test_terminal(self):
         master, slave = pty.openpty()
         try:
-            with hm.cbreak(slave):
-                self.assertFalse(hm.key_within(slave, 0.05))
+            with cbreak(slave):
+                self.assertFalse(key_within(slave, 0.05))
                 os.write(master, b"\x1b[A")  # an arrow key: three bytes
-                self.assertTrue(hm.key_within(slave, 1.0))
-                self.assertFalse(hm.key_within(slave, 0.05))  # nothing of the arrow key is left
+                self.assertTrue(key_within(slave, 1.0))
+                self.assertFalse(key_within(slave, 0.05))  # nothing of the arrow key is left
         finally:
             os.close(master)
             os.close(slave)
@@ -84,17 +86,17 @@ class KeyWithinTest(unittest.TestCase):
     def test_no_terminal_only_waits(self):
         with tempfile.TemporaryFile() as f:
             start = time.monotonic()
-            self.assertFalse(hm.key_within(f.fileno(), 0.05))
+            self.assertFalse(key_within(f.fileno(), 0.05))
             self.assertGreaterEqual(time.monotonic() - start, 0.05)
 
 
 class RunThenTest(unittest.TestCase):
     def setUp(self):
         self.actions, self.notes = [], []
-        self.enterContext(mock.patch.object(hm, "COUNTDOWN", 2))
+        self.enterContext(mock.patch("hausmeister.power.COUNTDOWN", 2))
 
     def end(self, code=0, reboot=False):
-        return hm.RunEnd(code, reboot, lambda line, short: self.notes.append((line, short)))
+        return RunEnd(code, reboot, lambda line, short: self.notes.append((line, short)))
 
     def run_then(self, then, end, keys=(), ok=True):
         keys = iter(keys)
@@ -104,7 +106,7 @@ class RunThenTest(unittest.TestCase):
             return ok
 
         with tempfile.TemporaryFile() as out:
-            result = hm.run_then(then, end, out.fileno(), lambda timeout: next(keys, False), run)
+            result = run_then(then, end, out.fileno(), lambda timeout: next(keys, False), run)
             out.seek(0)
             return result, out.read().decode()
 
@@ -114,7 +116,7 @@ class RunThenTest(unittest.TestCase):
             return True
 
         with tempfile.TemporaryFile() as out:
-            result = hm.run_then("reboot-if-needed", self.end(reboot=True), out.fileno(), lambda timeout: False, run)
+            result = run_then("reboot-if-needed", self.end(reboot=True), out.fileno(), lambda timeout: False, run)
             out.seek(0)
             self.assertIn(" Reboot in  2 s.", out.read().decode())
         self.assertTrue(result)
@@ -150,7 +152,7 @@ class RunThenTest(unittest.TestCase):
         self.assertEqual(short, "reboot failed")
 
     def test_without_run_folder(self):
-        self.assertTrue(self.run_then("reboot", hm.RunEnd(0, False))[0])
+        self.assertTrue(self.run_then("reboot", RunEnd(0, False))[0])
 
 
 class SystemctlUnattendedTest(unittest.TestCase):
@@ -163,8 +165,8 @@ class SystemctlUnattendedTest(unittest.TestCase):
                 return subprocess.CompletedProcess(argv, 1)
             return subprocess.CompletedProcess(argv, 0)
 
-        with mock.patch.object(hm.subprocess, "run", side_effect=run):
-            self.assertTrue(hm.systemctl_unattended("reboot"))
+        with mock.patch.object(subprocess, "run", side_effect=run):
+            self.assertTrue(systemctl_unattended("reboot"))
         self.assertEqual(calls, [["sudo", "-n", "systemctl", "reboot"], ["systemctl", "--no-ask-password", "reboot"]])
 
     def test_no_sudo_and_no_permission(self):
@@ -173,8 +175,8 @@ class SystemctlUnattendedTest(unittest.TestCase):
                 raise FileNotFoundError
             return subprocess.CompletedProcess(argv, 1)
 
-        with mock.patch.object(hm.subprocess, "run", side_effect=run):
-            self.assertFalse(hm.systemctl_unattended("poweroff"))
+        with mock.patch.object(subprocess, "run", side_effect=run):
+            self.assertFalse(systemctl_unattended("poweroff"))
 
 
 class NoSleepTest(unittest.TestCase):
@@ -183,7 +185,7 @@ class NoSleepTest(unittest.TestCase):
             pid_file = Path(tmp) / "pid"
             # A stand-in for systemd-inhibit with a child, like "sleep infinity".
             command = ["sh", "-c", f"sleep 30 & echo $! > {pid_file}; wait"]
-            with hm.no_sleep(command):
+            with no_sleep(command):
                 for _ in range(100):
                     if pid_file.exists() and pid_file.read_text().strip():
                         break
@@ -200,7 +202,7 @@ class NoSleepTest(unittest.TestCase):
                 self.fail("the child of the inhibitor still runs")
 
     def test_without_systemd_inhibit(self):
-        with hm.no_sleep(["/nonexistent/systemd-inhibit"]):
+        with no_sleep(["/nonexistent/systemd-inhibit"]):
             pass
 
 
@@ -211,29 +213,29 @@ class MainThenTest(unittest.TestCase):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         write(tmp / "hausmeister" / "config.toml", "[select]\n")
         self.enterContext(mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(tmp), XDG_STATE_HOME=str(tmp)))
-        self.enterContext(mock.patch.object(hm.os, "geteuid", return_value=1000))
-        self.enterContext(mock.patch.object(hm.os, "isatty", return_value=False))
+        self.enterContext(mock.patch.object(os, "geteuid", return_value=1000))
+        self.enterContext(mock.patch.object(os, "isatty", return_value=False))
         self.enterContext(mock.patch("sys.stderr", new=io.StringIO()))
-        self.start_tmux = self.enterContext(mock.patch.object(hm, "start_tmux", return_value=""))
-        self.enterContext(mock.patch.object(hm, "run_self_update", return_value=None))
-        self.enterContext(mock.patch.object(hm, "version", return_value="v0.0.0"))
-        self.enterContext(mock.patch.object(hm, "update", return_value=hm.RunEnd(0, True)))
-        self.end_menu = self.enterContext(mock.patch.object(hm, "end_menu"))
+        self.start_tmux = self.enterContext(mock.patch("hausmeister.cli.start_tmux", return_value=""))
+        self.enterContext(mock.patch("hausmeister.cli.run_self_update", return_value=None))
+        self.enterContext(mock.patch("hausmeister.cli.version", return_value="v0.0.0"))
+        self.enterContext(mock.patch("hausmeister.cli.run_update", return_value=RunEnd(0, True)))
+        self.end_menu = self.enterContext(mock.patch("hausmeister.cli.end_menu"))
 
     def test_then(self):
-        with mock.patch.object(hm, "run_then", return_value=True) as run_then:
-            self.assertEqual(hm.main(["update", "--then", "reboot-if-needed"]), 0)
-        self.assertEqual(run_then.call_args.args[:2], ("reboot-if-needed", hm.RunEnd(0, True)))
+        with mock.patch("hausmeister.cli.run_then", return_value=True) as run_then:
+            self.assertEqual(main(["update", "--then", "reboot-if-needed"]), 0)
+        self.assertEqual(run_then.call_args.args[:2], ("reboot-if-needed", RunEnd(0, True)))
         self.assertEqual(self.start_tmux.call_args.args[4], ("update", "--then", "reboot-if-needed"))
 
     def test_without_then(self):
-        with mock.patch.object(hm, "run_then") as run_then:
-            hm.main(["update"])
+        with mock.patch("hausmeister.cli.run_then") as run_then:
+            main(["update"])
         run_then.assert_not_called()
 
     def test_wrong_value(self):
         with mock.patch("sys.stderr", new=io.StringIO()) as err, self.assertRaises(SystemExit):
-            hm.main(["update", "--then", "suspend"])
+            main(["update", "--then", "suspend"])
         self.assertIn("invalid choice: 'suspend'", err.getvalue())
 
 

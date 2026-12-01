@@ -15,7 +15,7 @@ core=(kernel kernel-core kernel-rt kernel-smp kernel-xen linux-firmware microcod
 # More names, one per line, as dnf5 reads them.
 for file in /etc/dnf/suggest-reboot.d/*.conf /usr/share/dnf5/suggest-reboot.d/*.conf; do
     [ -f "$file" ] || continue
-    while read -r name _; do
+    while read -r name _ || [[ -n $name ]]; do # also the last line without a newline
         [[ -n $name && $name != \#* ]] && core+=("$name")
     done <"$file"
 done
