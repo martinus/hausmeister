@@ -1,3 +1,2 @@
 description = "Python apps installed with pipx"
-needs = "pipx"
-order = 50
+when_installed = "pipx"

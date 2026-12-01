@@ -41,11 +41,11 @@ def discover(
 
 def steps_to_run(steps: list[Step], selection: dict[str, bool] | None) -> tuple[list[Step], list[str]]:
     """The selected steps that apply, and notes for the overview. Without a
-    [select] table, the steps with default = true run."""
+    [select] table, the steps with preselect = true run."""
     applies = [s for s in steps if s.state == State.INSTALLED]
     if selection is None:
         note = "No selection saved, so the default steps ran. Run hausmeister update --config to choose."
-        return [s for s in applies if s.default], [note]
+        return [s for s in applies if s.preselect], [note]
     new = [s.id for s in applies if s.id not in selection]
     notes = []
     if new:

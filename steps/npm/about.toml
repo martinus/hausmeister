@@ -1,3 +1,2 @@
 description = "Global npm packages, when the global folder belongs to you"
-needs = "npm"
-order = 52
+when_installed = "npm"

@@ -1,3 +1,2 @@
 description = "Rust toolchains"
-needs = "rustup"
-order = 40
+when_installed = "rustup"

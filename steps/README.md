@@ -1,20 +1,20 @@
 # Writing a step
 
-A step is a folder with a small script that updates one tool. The folder name is the step id. hausmeister finds the folders, runs `check` to see if the step applies, and runs `update` in a terminal of its own.
+A step is a folder with a small script that updates one tool. The folder name is the name of the step. hausmeister finds the folders, runs `condition` to see if the step applies, and runs `update` in a terminal of its own.
 
 - Built-in steps are here, in `steps/<id>/`.
 - Your own steps go in `~/.config/hausmeister/steps/<id>/`. A folder with the id of a built-in step replaces it as a whole.
 
 ```text
 my-backup/
-├── about.toml   # optional: what the step is
-├── check        # optional, executable: does the step apply here?
+├── about.toml   # optional: what the step is, when it runs
+├── condition    # optional, executable: does the step apply here?
 └── update       # required, executable: do the update
 ```
 
 ## Quick start
 
-A folder with an `update` script is a complete step. The folder name is its name. Make the script executable with `chmod +x update`:
+A folder with an `update` script is a complete step. Make the script executable with `chmod +x update`:
 
 ```bash
 #!/usr/bin/env bash
@@ -22,38 +22,65 @@ set -uo pipefail
 rsync -a ~/.dotfiles/ nas:/backup/dotfiles/
 ```
 
-Add an `about.toml` to say what it updates, and what it needs:
+Add an `about.toml` to say what it updates, what it needs and when it runs:
 
 ```toml
 description = "My dotfiles, copied to the NAS"
-needs = "rsync"
+when_installed = "rsync"
+phase = "cleanup"
 ```
 
 Run `hausmeister update --config` to select it.
 
 ## about.toml
 
+Every key is optional, and so is the file.
+
 | Key | Type, default | Meaning |
 | --- | --- | --- |
 | `description` | string | One line: what the step updates. Shown in the selection list. |
-| `needs` | string | Programs that must be in `PATH`. `"a b"`: all of them. `"a \| b"`: one of them. If one is missing, the step is "not installed". |
+| `when_installed` | string | Programs that must be in `PATH`. `"a b"`: all of them. `"a \| b"`: one of them. If one is missing, the step is "not installed", and the selection list says which. |
+| `phase` | string, `"tools"` | When in the run, see [Order](#order). |
+| `after` | string | Ids of steps that run before this one, if they run at all. |
 | `sudo` | bool, `false` | `true` if `update` uses `$SUDO`. hausmeister asks for the password only when a selected step that applies has `sudo = true`. |
 | `services` | string | systemd services that download for the step, e.g. `"snapd.service"`. Their downloads count for the step. |
-| `order` | int, `50` | Lower runs first. Ties run in id order. |
-| `default` | bool, `true` | Selected on the first run when it applies. |
+| `preselect` | bool, `true` | Selected on the first run when it applies. |
 | `contract` | int, `1` | The version of this contract. Leave it out. |
 
-Every key is optional, and so is the file. An unknown key gives a warning, so a typo does not stay hidden. A wrong type makes the step "broken". There is no `name`: the folder name is the name.
+An unknown key gives a warning, so a typo does not stay hidden. A wrong type makes the step "broken".
 
-The built-in steps use these orders: system packages 10, snap 20, Flatpak 30, firmware 35, Rust 40, Python tools 50, npm 52, Claude Code 60, gh 70, editors 80, containers 85, docs 90.
+The keys of v0.3.0 still work, with a warning: `needs` is now `when_installed`, `default` is now `preselect`, `name` and `order` are not used any more. `info.toml` is now `about.toml`, and `check` is now `condition`.
 
-## check
+## Order
 
-Optional. Without it, the step applies when `needs` is met.
+A run goes through four phases, in this order:
+
+| `phase` | For | Built-in steps |
+| --- | --- | --- |
+| `prepare` | What must happen before any update: a btrfs snapshot, mounting a backup disk | |
+| `system` | The system itself: the packages of the distribution, the system image, firmware | `apt`, `dnf`, `rpm-ostree`, `fwupd` |
+| `tools` | Everything you use, the default | the others |
+| `cleanup` | What comes after all updates: old kernels, caches, unused runtimes | |
+
+Within a phase, the steps run in id order, unless `after` says otherwise. `after` only orders: if the other step is not installed, not selected or does not apply, this step still runs. Like `After=` in systemd, it does not pull the other step in.
+
+```toml
+# steps/cargo/about.toml: the new toolchain first
+after = "rustup"
+```
+
+- A step in an earlier phase always runs before, without `after`.
+- `after` on a step of a later phase can't hold: a warning, and it is ignored.
+- Steps that wait for each other in a circle are "broken".
+
+## condition
+
+Optional. Without it, the step applies when `when_installed` is met.
 
 - **Exit code 0**: the step applies here. Anything else: "not in use", e.g. `flatpak-user` without a user remote.
 - **Must be quick and change nothing.** After 5 seconds it is stopped. No sudo.
 - stdin is `/dev/null`, and the output is thrown away.
+- It runs only when `when_installed` is met, so it can use those programs.
 
 ## update
 
@@ -72,7 +99,7 @@ It can tell hausmeister more by writing to these files:
 
 ## Variables
 
-`check` and `update` run in your home folder and get:
+`condition` and `update` run in your home folder and get:
 
 | Variable | Value |
 | --- | --- |
@@ -101,9 +128,9 @@ It can tell hausmeister more by writing to these files:
 ```bash
 export SUDO=sudo HAUSMEISTER_DISTRO=fedora HAUSMEISTER_VERSION_ID=44
 export HAUSMEISTER_REASON=/tmp/reason HAUSMEISTER_NOTE=/tmp/note HAUSMEISTER_REBOOT=/tmp/reboot
-./check && ./update; echo "exit code $?"
+./condition && ./update; echo "exit code $?"
 ```
 
 ## A new built-in step
 
-Besides the folder, add a row to the steps table in the [main README](../README.md), in run order, and to the table in [PLAN.md](../PLAN.md). Then run `python3 -m unittest discover -s tests` and `shellcheck steps/*/check steps/*/update`.
+Besides the folder, add a row to the steps table in the [main README](../README.md), in run order, and to the table in [PLAN.md](../PLAN.md). Then run `python3 -m unittest discover -s tests` and `shellcheck steps/*/condition steps/*/update`.

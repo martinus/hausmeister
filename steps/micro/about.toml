@@ -1,3 +1,2 @@
 description = "Plugins of the micro editor"
-needs = "micro"
-order = 80
+when_installed = "micro"

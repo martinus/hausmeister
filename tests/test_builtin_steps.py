@@ -34,21 +34,21 @@ class BuiltinStepsTest(unittest.TestCase):
                 self.assertEqual(step.broken, "")
                 self.assertEqual(step.warnings, [])
                 self.assertTrue(is_executable_file(folder / "update"))
-                if (folder / "check").exists():
-                    self.assertTrue(is_executable_file(folder / "check"))
+                if (folder / "condition").exists():
+                    self.assertTrue(is_executable_file(folder / "condition"))
 
     def test_only_the_files_of_the_contract(self):
-        """about.toml, update and check. A leftover info.toml would only warn."""
+        """about.toml, condition and update. A leftover info.toml or check would only warn."""
         for folder in self.folders():
             with self.subTest(step=folder.name):
-                self.assertLessEqual({p.name for p in folder.iterdir()}, {"about.toml", "check", "update"})
+                self.assertLessEqual({p.name for p in folder.iterdir()}, {"about.toml", "condition", "update"})
 
     def test_same_header(self):
         """Each script starts the same way: -u finds a typo in a variable, and
         pipefail makes a failed command in a pipe fail the step. No -e: steps
         look at exit codes themselves, e.g. fwupdmgr returns 2 for nothing to do."""
         for path in sorted(STEPS.glob("*/*")):
-            if path.name in ("check", "update"):
+            if path.name in ("condition", "update"):
                 with self.subTest(file=str(path.relative_to(ROOT))):
                     self.assertEqual(path.read_text().splitlines()[:2], ["#!/usr/bin/env bash", "set -uo pipefail"])
 
@@ -60,17 +60,18 @@ class BuiltinStepsTest(unittest.TestCase):
         self.assertTrue(variables)
         for name in [f.name for f in dataclasses.fields(About)] + sorted(variables | {"SUDO"}):
             with self.subTest(name=name):
-                self.assertIn(f"`{name}`", text)
+                self.assertTrue(f"`{name}`" in text, f"{name} is missing in steps/README.md")
 
     def test_order(self):
-        """A step that needs another step runs right after it. Only the
-        system package managers share an order, one of them applies."""
-        ids = [s.id for s in load_steps([STEPS])]
-        for first, second in (("rustup", "cargo"), ("claude", "claude-plugins"), ("gh-extensions", "gh-skills")):
+        """The system first, then the tools. A tool that uses another tool
+        runs after it: cargo needs the new toolchain of rustup."""
+        steps = load_steps([STEPS])
+        ids = [s.id for s in steps]
+        self.assertEqual(ids[:4], ["apt", "dnf", "fwupd", "rpm-ostree"])
+        self.assertEqual({s.phase for s in steps[4:]}, {"tools"})
+        for first, second in (("rustup", "cargo"), ("claude", "claude-plugins")):
             with self.subTest(first=first):
-                self.assertEqual(ids.index(second), ids.index(first) + 1)
-        orders = [s.order for s in load_steps([STEPS]) if s.id not in ("apt", "dnf", "rpm-ostree")]
-        self.assertEqual(len(orders), len(set(orders)))
+                self.assertLess(ids.index(first), ids.index(second))
 
     def test_readme_lists_all_steps_in_run_order(self):
         rows = re.findall(r"^\| `([a-z0-9-]+)` \|", (ROOT / "README.md").read_text(), re.M)

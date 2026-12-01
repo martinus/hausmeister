@@ -1,5 +1,5 @@
 description = "The system image of Fedora Atomic. Stays in the current release."
-needs = "rpm-ostree"
+phase = "system"
+when_installed = "rpm-ostree"
 sudo = true
 services = "rpm-ostreed.service"   # rpm-ostree downloads in its daemon
-order = 10

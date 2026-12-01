@@ -20,9 +20,9 @@ def state_text(step: Step) -> str:
 
 def initial_selection(steps: list[Step], selection: dict[str, bool] | None) -> set[str]:
     """What the UI shows as selected: the saved selection, or on the first run
-    the steps that apply and have default = true."""
+    the steps that apply and have preselect = true."""
     if selection is None:
-        return {s.id for s in steps if s.state == State.INSTALLED and s.default}
+        return {s.id for s in steps if s.state == State.INSTALLED and s.preselect}
     return {step_id for step_id, value in selection.items() if value}
 
 

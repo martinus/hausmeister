@@ -47,8 +47,8 @@ key = "value"
 """
 
 
-def step(step_id, state=State.INSTALLED, default=True):
-    return Step(id=step_id, path=Path("/x") / step_id, state=state, default=default)
+def step(step_id, state=State.INSTALLED, preselect=True):
+    return Step(id=step_id, path=Path("/x") / step_id, state=state, preselect=preselect)
 
 
 class ReadSelectionTest(unittest.TestCase):
@@ -230,7 +230,7 @@ class StepsToRunTest(unittest.TestCase):
     def setUp(self):
         self.steps = [
             step("dnf"),
-            step("off", default=False),
+            step("off", preselect=False),
             step("cargo"),
             step("uv"),
             step("apt", State.NOT_INSTALLED),
@@ -273,7 +273,7 @@ class MainConfigTest(unittest.TestCase):
         self.enterContext(mock.patch.object(os, "geteuid", return_value=1000))
         self.enterContext(mock.patch("sys.stderr", new=io.StringIO()))
         self.stdout = self.enterContext(mock.patch("sys.stdout", new=io.StringIO()))
-        steps = [step("dnf"), step("apt", State.NOT_INSTALLED), step("off", default=False)]
+        steps = [step("dnf"), step("apt", State.NOT_INSTALLED), step("off", preselect=False)]
         distro = Distro("fedora", "44", "Fedora Linux 44")
         self.enterContext(mock.patch("hausmeister.cli.discover", return_value=(distro, steps, {})))
         self.choose = self.enterContext(

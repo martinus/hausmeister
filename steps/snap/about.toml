@@ -1,5 +1,4 @@
 description = "Snap packages"
-needs = "snap"
+when_installed = "snap"
 sudo = true
 services = "snapd.service"   # snap downloads in its daemon
-order = 20
