@@ -37,5 +37,5 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: shellcheck all bash files of the steps
-        run: grep -l '^#!/usr/bin/env bash' steps/*/* tests/fixtures/*/*/* | xargs shellcheck
+      - name: shellcheck all bash files of the steps and scripts
+        run: grep -l '^#!/usr/bin/env bash' steps/*/* scripts/* tests/fixtures/*/*/* | xargs shellcheck

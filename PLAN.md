@@ -343,18 +343,18 @@ hausmeister keeps the last 10 runs and removes the older folders. Only folders w
        no steps
 
  system
-   [ ] apt             not installed, missing apt-get                    sudo
+   [ ] apt             not installed, missing apt-get                sudo
  > [x] dnf             System packages, with dnf upgrade. Stays in the current release.  sudo
-   [x] fwupd           Checks for firmware updates, installs nothing     sudo
+   [x] fwupd           Checks for firmware updates, installs nothing  sudo
 
  tools
-   [x] flatpak-system  Flatpak apps installed for all users              sudo
+   [x] flatpak-system  Flatpak apps installed for all users          sudo
    [ ] flatpak-user    not in use here, its condition says no
    [x] rustup          Rust toolchains
    [x] cargo           Programs installed with cargo install, with cargo-update  after rustup
 
  cleanup
-   [ ] my-backup       broken: update is not executable                  own step in ~/.config/hausmeister/steps/
+   [ ] my-backup       broken: update is not executable              own step in ~/.config/hausmeister/steps/
 
    System packages, with dnf upgrade. Stays in the current release.
  ↑↓/jk move · space toggle · a all · n none · enter save · q cancel

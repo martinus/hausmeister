@@ -162,7 +162,7 @@ git -C ~/.local/share/hausmeister checkout v0.3.0
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests && ruff check . && ruff format --check . && mypy
+scripts/check.sh   # the tests, ruff, mypy and shellcheck, as in CI
 ```
 
 [CLAUDE.md](CLAUDE.md) is the map of the code: what each module does and where new code goes. [PLAN.md](PLAN.md) has the design and the decisions. [MIT](LICENSE) license.
