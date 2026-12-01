@@ -82,7 +82,7 @@ class RunnerLogsTest(unittest.TestCase):
 class OverviewDetailsTest(unittest.TestCase):
     def render(self, result, colours=False):
         started = datetime.datetime(2026, 11, 6, 4, 19, 0)
-        return render_overview(RunInfo(DISTRO, [result.step], started), [result], started, False, colours)
+        return render_overview(RunInfo(DISTRO, [result.step], started), [result], started, None, colours)
 
     def failed(self, **kwargs):
         step = Step(id="rustup", path=Path("/x"), state=State.INSTALLED)

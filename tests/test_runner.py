@@ -14,8 +14,8 @@ from support import DISTRO, FEDORA_44, FIXTURE_STEPS, make_step, write
 
 from hausmeister.cli import main
 from hausmeister.overview import (
-    STOPPED_CTRL_C,
     RunInfo,
+    Stop,
     format_duration,
     format_megabytes,
     render_overview,
@@ -278,11 +278,11 @@ class OverviewTest(unittest.TestCase):
     def test_nothing_ran(self):
         started = datetime.datetime(2026, 11, 6, 4, 19, 0)
         info = RunInfo(DISTRO, [], started)
-        self.assertIn(" No step applies on this machine.", render_overview(info, [], started, ""))
-        text = render_overview(info, [], started, "Stopped at the sudo password. No step ran.")
+        self.assertIn(" No step applies on this machine.", render_overview(info, [], started, None))
+        text = render_overview(info, [], started, Stop.AT_SUDO)
         self.assertIn(" Stopped at the sudo password. No step ran.", text)
         self.assertNotIn("No step applies", text)
-        self.assertIn(" Stopped with Ctrl-C.", render_overview(info, [], started, STOPPED_CTRL_C))
+        self.assertIn(" Stopped with Ctrl-C.", render_overview(info, [], started, Stop.CTRL_C))
 
     def test_signal(self):
         self.assertEqual(describe_exit(-15), "killed by signal 15")

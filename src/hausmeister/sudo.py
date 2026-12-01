@@ -5,6 +5,7 @@ keep the controlling terminal of hausmeister, see runner.spawn_update.
 Everything about the password and its cache goes here.
 """
 
+import enum
 import subprocess
 import threading
 from collections.abc import Callable
@@ -30,24 +31,31 @@ NO_PASSWORD_MENU = " [r] try again · [c] continue without them · [q] quit"
 QUIT_KEYS = ("q", "", "\x03", "\x04", "\x1b")  # "" is Ctrl-C or the end of the input
 
 
-def get_sudo(root_steps: list[str], ask: Callable[[], str] | None, out_fd: int = 1) -> bool | None:
+class SudoAnswer(enum.Enum):
+    """What get_sudo() ends with."""
+
+    HAVE = "sudo has the password"
+    WITHOUT = "go on without the steps that need root"
+    QUIT = "quit, no step runs"
+
+
+def get_sudo(root_steps: list[str], ask: Callable[[], str] | None, out_fd: int = 1) -> SudoAnswer:
     """Ask for the sudo password. If sudo does not get it, e.g. after Ctrl-C
     at the prompt, ask what to do: ask() returns a key. Without ask (no
-    terminal), go on without the steps that need root. Returns True if sudo
-    has the password, False to go on without it, None to quit."""
+    terminal), go on without the steps that need root."""
     while not cache_sudo():
         if ask is None:
-            return False
+            return SudoAnswer.WITHOUT
         write_all(
             out_fd, f"\n sudo has no password. These steps need it: {', '.join(root_steps)}.\n{NO_PASSWORD_MENU}\n"
         )
         while (key := ask().lower()) not in ("r", "c", *QUIT_KEYS):  # also with Caps Lock
             pass
         if key == "c":
-            return False
+            return SudoAnswer.WITHOUT
         if key != "r":
-            return None
-    return True
+            return SudoAnswer.QUIT
+    return SudoAnswer.HAVE
 
 
 class SudoKeepAlive:

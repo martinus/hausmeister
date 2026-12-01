@@ -19,7 +19,7 @@ import os
 import sys
 from pathlib import Path
 
-from hausmeister.config import CannotRewrite, config_path, load_config, save_selection
+from hausmeister.config import CannotRewrite, Config, config_path, load_config, save_selection
 from hausmeister.explain import render_steps
 from hausmeister.history import run_lock_path, runs_dir_path, show_log
 from hausmeister.power import THEN_CHOICES, RunEnd, end_menu, no_note, power, run_then, systemctl, systemctl_unattended
@@ -79,10 +79,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def steps_command() -> int:
     """hausmeister steps: what hausmeister update would run, and in which order. Changes nothing."""
-    path = config_path()
-    config = load_config(path)
-    for message in config.warnings:
-        warn(message)
+    path, config = read_config()
     distro, steps, _ = discover(steps_dirs())
     print(render_steps(steps, config.selection, distro.name, short_path(path), use_colours(1, os.environ)), end="")
     return 0
@@ -119,34 +116,38 @@ def run_self_update(use_self_update: bool, argv: list[str]) -> SelfUpdate | None
     return self_update(SCRIPT, argv, os.execv)
 
 
-def not_as_root() -> bool:
+def refuse_root() -> bool:
+    """True, with a warning, when hausmeister runs as root."""
     if os.geteuid() == 0:
         warn("do not run hausmeister as root. Steps that need root use sudo.")
-        return False
-    return True
+        return True
+    return False
 
 
-def select_command() -> int:
-    """hausmeister steps --select: choose the steps and save them in config.toml."""
-    if not not_as_root():
-        return 2
+def read_config() -> tuple[Path, Config]:
+    """config.toml and what it says. Each problem is a warning."""
     path = config_path()
     config = load_config(path)
     for message in config.warnings:
         warn(message)
+    return path, config
+
+
+def select_command() -> int:
+    """hausmeister steps --select: choose the steps and save them in config.toml."""
+    if refuse_root():
+        return 2
+    path, config = read_config()
     if select_and_save(path, config.selection, "hausmeister · select steps") is None:
         print(f"Nothing saved, {short_path(path)} is as it was.")
     return 0
 
 
 def update_command(args: argparse.Namespace, argv: list[str]) -> int:
-    if not not_as_root():
+    if refuse_root():
         return 2
 
-    path = config_path()
-    config = load_config(path)
-    for message in config.warnings:
-        warn(message)
+    path, config = read_config()
 
     interactive = os.isatty(0)
     # One run at a time. The lock is not inherited by exec: the restarted

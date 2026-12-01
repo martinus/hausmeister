@@ -18,15 +18,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import FEDORA_44, FIXTURE_STEPS, write
+from support import FEDORA_44, FIXTURE_STEPS, fake_step, write
 
 from hausmeister.cli import main
 from hausmeister.config import CannotRewrite, read_selection, render_select, rewrite_select, save_selection
 from hausmeister.distro import Distro
 from hausmeister.history import run_lock_path
 from hausmeister.selection import Look, Selection, curses_select, text_select
-from hausmeister.steps import State, Step, load_steps
-from hausmeister.system import BUILTIN_STEPS, try_lock
+from hausmeister.steps import State, load_steps
+from hausmeister.system import try_lock
 from hausmeister.update import run_update, steps_to_run
 
 CONFIG = """# hausmeister config. "hausmeister steps --select" rewrites only the [select] table.
@@ -47,8 +47,7 @@ key = "value"
 """
 
 
-def step(step_id, state=State.INSTALLED, preselect=True):
-    return Step(id=step_id, path=BUILTIN_STEPS / step_id, state=state, preselect=preselect)
+step = fake_step
 
 
 class ReadSelectionTest(unittest.TestCase):
@@ -149,7 +148,8 @@ class SaveSelectionTest(unittest.TestCase):
 
 class SelectionTest(unittest.TestCase):
     def setUp(self):
-        self.steps = [step("dnf"), step("apt", State.NOT_INSTALLED), step("rustup"), step("mine", State.BROKEN)]
+        apt = step("apt", State.NOT_INSTALLED, detail="missing apt-get")
+        self.steps = [step("dnf"), apt, step("rustup"), step("mine", State.BROKEN)]
 
     def test_move_is_clamped(self):
         s = Selection(self.steps, set())
@@ -187,7 +187,7 @@ class SelectionTest(unittest.TestCase):
                 ("[x] dnf             System packages", Look.STEP, 0),
                 ("", Look.OFF, None),
                 ("tools", Look.PHASE, None),
-                ("[ ] apt             not installed,", Look.OFF, 1),
+                ("[ ] apt             not installed, missing apt-get", Look.OFF, 1),
                 ("[ ] rustup                                            after dnf", Look.STEP, 2),
                 ("[ ] mine            broken: update is not executable", Look.BROKEN, 3),
                 ("", Look.OFF, None),

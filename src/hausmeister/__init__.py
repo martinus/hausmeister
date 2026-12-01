@@ -11,7 +11,8 @@ LAYERS = (
     "system",  # paths, messages, files, quiet subprocesses
     "term",  # colours and keys on the terminal
     "distro",  # /etc/os-release
-    "steps",  # the step folder contract: about.toml, check, environment
+    "steps",  # the step folder contract: about.toml, condition, environment
+    "explain",  # hausmeister steps: the run order, and why a step does not run
     "config",  # config.toml: [general] and [select]
     "selfupdate",  # git fetch and checkout of the newest v* tag
     "tmux",  # start or attach the tmux session
@@ -19,7 +20,6 @@ LAYERS = (
     "downloads",  # count the downloads with systemd IP accounting
     "runner",  # run the update files on a pty, one after the other
     "overview",  # the table and the notes at the end of a run
-    "explain",  # hausmeister steps: the run order, and why a step does not run
     "history",  # the run folders: logs, overview.txt, summary.txt
     "power",  # no sleep during the run, reboot, power off, the end menu
     "selection",  # the checkbox UI to choose the steps

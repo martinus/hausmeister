@@ -58,5 +58,13 @@ def make_step(
     return folder
 
 
+def fake_step(step_id: str, state=None, **kwargs):
+    """A built-in step that was not loaded from a folder. Default: it applies here."""
+    from hausmeister.steps import State, Step
+    from hausmeister.system import BUILTIN_STEPS
+
+    return Step(id=step_id, path=BUILTIN_STEPS / step_id, state=state or State.INSTALLED, **kwargs)
+
+
 def env_with_path(path: str) -> dict[str, str]:
     return dict(os.environ, PATH=path)

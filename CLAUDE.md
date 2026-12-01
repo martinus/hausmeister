@@ -46,6 +46,7 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | `term.py` | Colours, cbreak mode, reading keys | `test_tmux_menu`, `test_then` |
 | `distro.py` | `/etc/os-release`, `VERSION_ID`, Fedora Atomic | `test_distro` |
 | `steps.py` | The step contract: `About` (about.toml keys), `Step`, `State`, `Status`, loading, `when_installed`, conditions, the run order (`phase`, `after`), `base_env` | `test_steps`, `test_builtin_steps` |
+| `explain.py` | `hausmeister steps`: the run order, and `skip_reason()`, the one place that decides if a step runs | `test_explain` |
 | `config.py` | config.toml: `General` (the `[general]` settings), `[select]`, the rewrite of `[select]` | `test_config_select`, `test_tmux_menu` |
 | `selfupdate.py` | git fetch and checkout of the newest `v*` tag, restart with `exec` | `test_self_update` |
 | `tmux.py` | Start or attach the tmux session, window name, run in progress | `test_tmux_menu`, `test_self_update` |
@@ -53,7 +54,6 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | `downloads.py` | Count the downloads per step with systemd IP accounting | `test_downloads` |
 | `runner.py` | `Runner`: run each update on its own pty, Ctrl-C, reasons, `Result` | `test_runner`, `test_overview_logs` |
 | `overview.py` | `RunInfo`, the overview text and the summary line. Pure text. | `test_runner`, `test_overview_logs` |
-| `explain.py` | `hausmeister steps`: the run order, and `skip_reason()`, the one place that decides if a step runs | `test_explain` |
 | `history.py` | The run folders, `RunRecord` (overview.txt, summary.txt), `hausmeister log` | `test_run_history` |
 | `power.py` | No sleep during the run, reboot, power off, the end menu, `--then`, `RunEnd` | `test_then`, `test_tmux_menu` |
 | `selection.py` | The checkbox UI in curses and the text fallback. Logic in `Selection` | `test_config_select` |
