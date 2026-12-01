@@ -54,7 +54,7 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | `overview.py` | `RunInfo`, the overview text and the summary line. Pure text. | `test_runner`, `test_overview_logs` |
 | `history.py` | The run folders, `RunRecord` (overview.txt, summary.txt), `hausmeister log` | `test_run_history` |
 | `power.py` | No sleep during the run, reboot, power off, the end menu, `--then`, `RunEnd` | `test_then`, `test_tmux_menu` |
-| `selection.py` | The checkbox UI in curses and the text fallback. Logic in `Selection` | `test_config_select` |
+| `selection.py` | The checkbox UI in curses. Logic in `Selection` | `test_config_select` |
 | `update.py` | One update run: discover, choose, root access, run, overview | `test_runner`, `test_sudo`, `test_downloads` |
 | `cli.py` | argparse, `main()`, the phases of `hausmeister update` | `test_tmux_menu`, `test_config_select`, `test_then` |
 

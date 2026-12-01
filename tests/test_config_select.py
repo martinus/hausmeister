@@ -1,5 +1,6 @@
 """Milestone 5: the [select] table, the selection UI and the first run."""
 
+import curses
 import fcntl
 import io
 import json
@@ -24,7 +25,7 @@ from hausmeister.cli import main
 from hausmeister.config import CannotRewrite, read_selection, render_select, rewrite_select, save_selection
 from hausmeister.distro import Distro
 from hausmeister.history import run_lock_path
-from hausmeister.selection import Look, Selection, curses_select, text_select
+from hausmeister.selection import CannotShow, Look, Selection, choose_steps, curses_select
 from hausmeister.steps import State, load_steps
 from hausmeister.system import try_lock
 from hausmeister.update import run_update, steps_to_run
@@ -208,36 +209,17 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(s.result(), {})
 
 
-class TextSelectTest(unittest.TestCase):
-    def run_text(self, answers):
-        answers = iter(answers)
+class ChooseStepsTest(unittest.TestCase):
+    def test_no_terminal(self):
+        with self.assertRaisesRegex(CannotShow, "stdin is not a terminal"):
+            choose_steps([step("dnf")], set(), "title", stdin_is_tty=False)
 
-        def read_line():
-            try:
-                return next(answers)
-            except StopIteration:
-                raise EOFError from None
-
-        out = io.StringIO()
-        s = Selection([step("dnf"), step("apt", State.NOT_INSTALLED), step("rustup")], {"dnf"})
-        return text_select(s, "title", read_line, out), s, out.getvalue()
-
-    def test_toggle_and_save(self):
-        saved, s, out = self.run_text(["1 3", "2,9 x", ""])
-        self.assertTrue(saved)
-        self.assertEqual(s.selected, {"apt", "rustup"})
-        self.assertIn("Not a step number: 9", out)
-        self.assertIn("Not a step number: x", out)
-        self.assertIn("    1  [x] dnf", out)
-        self.assertIn(" tools\n", out)
-
-    def test_all_none(self):
-        saved, s, _ = self.run_text(["n", "a", ""])
-        self.assertEqual((saved, s.selected), (True, {"dnf", "rustup"}))
-
-    def test_cancel(self):
-        self.assertFalse(self.run_text(["q"])[0])
-        self.assertFalse(self.run_text([])[0])  # end of input
+    def test_curses_cannot_start(self):
+        with (
+            mock.patch("hausmeister.selection.curses_select", side_effect=curses.error("setupterm: no such terminal")),
+            self.assertRaisesRegex(CannotShow, "curses cannot start: setupterm: no such terminal"),
+        ):
+            choose_steps([step("dnf")], set(), "title", stdin_is_tty=True)
 
 
 class StepsToRunTest(unittest.TestCase):
@@ -312,6 +294,15 @@ class MainConfigTest(unittest.TestCase):
         self.assertEqual(self.path.read_text(), "[general]\ntmux = false\n\n[select]\ndnf = false\napt = true\n")
         self.update.assert_not_called()
         self.start_tmux.assert_not_called()
+
+    def test_config_cannot_show(self):
+        self.choose.side_effect = CannotShow("stdin is not a terminal")
+        self.assertEqual(self.main(["steps", "--select"], tty=False), 0)
+        self.assertRegex(
+            sys.stderr.getvalue(),
+            r"cannot show the list of steps, stdin is not a terminal\. Choose them in \[select\] of .*config\.toml\.",
+        )
+        self.assertFalse(self.path.exists())
 
     def test_config_cancelled(self):
         self.choose.return_value = None

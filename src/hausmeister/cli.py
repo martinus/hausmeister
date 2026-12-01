@@ -23,7 +23,7 @@ from hausmeister.config import CannotRewrite, Config, config_path, load_config, 
 from hausmeister.explain import render_steps
 from hausmeister.history import run_lock_path, runs_dir_path, show_log
 from hausmeister.power import THEN_CHOICES, RunEnd, end_menu, no_note, power, run_then, systemctl, systemctl_unattended
-from hausmeister.selection import choose_steps, initial_selection
+from hausmeister.selection import CannotShow, choose_steps, initial_selection
 from hausmeister.selfupdate import SELF_VAR, UPDATED_VAR, RestartFailed, SelfUpdate, self_update, version
 from hausmeister.steps import Status
 from hausmeister.system import BUILTIN_STEPS, SCRIPT, short_path, try_lock, warn
@@ -81,7 +81,11 @@ def select_and_save(path: Path, selection: dict[str, bool] | None, title_prefix:
     cannot be saved, it still holds for this run."""
     distro, steps, _ = discover(BUILTIN_STEPS)
     title = f"{title_prefix} · {distro.name} · saves to {short_path(path)}"
-    chosen = choose_steps(steps, initial_selection(steps, selection), title, os.isatty(0))
+    try:
+        chosen = choose_steps(steps, initial_selection(steps, selection), title, os.isatty(0))
+    except CannotShow as e:
+        warn(f"cannot show the list of steps, {e}. Choose them in [select] of {short_path(path)}.")
+        return None
     if chosen is None:
         return None
     try:
