@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
+set -uo pipefail
 # gh skill only exists in newer gh versions.
 gh skill --help >/dev/null 2>&1

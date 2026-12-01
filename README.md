@@ -102,46 +102,16 @@ flowchart LR
 
 ## Own steps
 
-Add a folder in `~/.config/hausmeister/steps/<id>/`, in any language. A folder with the id of a built-in step replaces it.
+A step is a folder with a script, in any language. Put yours in `~/.config/hausmeister/steps/<id>/`. A folder with the id of a built-in step replaces it.
 
 ```text
 my-backup/
-├── info.toml   # required
-├── check       # optional: exit code 0 means the step applies here
-└── update      # required: exit code 0 means success
+├── about.toml   # name = "Backup dotfiles", needs = "rsync"
+├── check        # optional: exit code 0 means the step applies here
+└── update       # exit code 0 means success
 ```
 
-```toml
-name = "Backup dotfiles"
-description = "Copies the dotfiles to the NAS"
-needs = "rsync"   # programs that must be installed: "a b" both, "a | b" one of them
-sudo = false      # true if update uses $SUDO
-order = 95        # lower runs first
-services = ""     # systemd services that download for the step, e.g. "snapd.service"
-```
-
-<details>
-<summary>Variables that <code>update</code> gets, and how to test a step by hand</summary>
-
-`update` runs in your home folder.
-
-| Variable | Value |
-| --- | --- |
-| `SUDO` | Use it for root commands: `$SUDO dnf upgrade -y`. It is `sudo -n`, and runs the command in the download counter's scope when hausmeister counts downloads. Don't add options of sudo. |
-| `HAUSMEISTER_DISTRO` | `fedora`, `fedora-atomic`, `ubuntu`, or the `ID` from `/etc/os-release` |
-| `HAUSMEISTER_VERSION_ID` | `VERSION_ID` from `/etc/os-release` |
-| `HAUSMEISTER_REASON` | A file. Write one line into it to explain a failure. |
-| `HAUSMEISTER_NOTE` | A file. One line in it shows up next to the step in the overview. |
-| `HAUSMEISTER_REBOOT` | A file. Create it when the update needs a reboot. |
-| `HAUSMEISTER_STEP_DIR` | The step folder, for helper files. |
-
-```bash
-export SUDO=sudo HAUSMEISTER_DISTRO=fedora HAUSMEISTER_REASON=/tmp/reason
-export HAUSMEISTER_NOTE=/tmp/note HAUSMEISTER_REBOOT=/tmp/reboot
-./steps/dnf/check && ./steps/dnf/update
-```
-
-</details>
+[steps/README.md](steps/README.md) shows how to write one: the keys of `about.toml`, the variables a step gets, and what it can tell the overview.
 
 ## Config
 
@@ -172,7 +142,7 @@ Each run has a folder in `~/.local/state/hausmeister/runs/` with `<step>.log` an
 Each step runs in a scope of its own systemd slice with `IPAccounting=yes`. A video or a Steam download at the same time doesn't count. The numbers include TLS and packet headers, and MB is 1,000,000 bytes.
 
 - It needs root, so the column only shows up when a step uses sudo.
-- `rpm-ostree` and `snap` download in a daemon. Their traffic counts through `services` in `info.toml`.
+- `rpm-ostree` and `snap` download in a daemon. Their traffic counts through `services` in `about.toml`.
 - Downloads inside `distrobox` containers don't count.
 
 </details>

@@ -1,8 +1,8 @@
-"""The step folders: the contract with info.toml, check and update, loading
+"""The step folders: the contract with about.toml, check and update, loading
 the folders, and finding out which steps apply on this machine.
 
-PLAN.md describes the contract. A new key in info.toml is a new field in
-Info. A new variable for the steps goes into base_env(), or for update only
+steps/README.md describes the contract. A new key in about.toml is a new
+field in About. A new variable for the steps goes into base_env(), or for update only
 into runner.py.
 """
 
@@ -22,6 +22,8 @@ from hausmeister.system import TYPE_NAMES, config_dir, is_executable_file
 
 CONTRACT = 1
 CHECK_TIMEOUT = 5.0
+ABOUT = "about.toml"  # sorts before check and update
+OLD_ABOUT = "info.toml"  # its name up to v0.3.0, still read
 
 
 class State(enum.StrEnum):
@@ -43,9 +45,9 @@ class Status(enum.StrEnum):
 
 
 @dataclasses.dataclass
-class Info:
-    """The keys of info.toml and their defaults. A new key is a new field
-    here, with a row in the tables of PLAN.md and README.md."""
+class About:
+    """The keys of about.toml and their defaults. A new key is a new field
+    here, with a row in the tables of PLAN.md and steps/README.md."""
 
     name: str = ""
     description: str = ""
@@ -57,12 +59,12 @@ class Info:
     contract: int = CONTRACT
 
 
-INFO_KEYS: dict[str, type] = {field.name: field.type for field in dataclasses.fields(Info)}  # type: ignore[misc]
+ABOUT_KEYS: dict[str, type] = {field.name: field.type for field in dataclasses.fields(About)}  # type: ignore[misc]
 
 
 @dataclasses.dataclass(kw_only=True)
-class Step(Info):
-    """One step folder: its info.toml, where it is, and whether it applies here."""
+class Step(About):
+    """One step folder: its about.toml, where it is, and whether it applies here."""
 
     id: str
     path: Path
@@ -91,29 +93,33 @@ def user_steps_dir() -> Path:
 def load_step(path: Path) -> Step:
     """Load one step folder. Problems go into step.broken, never raise."""
     step = Step(id=path.name, path=path)
+    name = ABOUT
+    if not (path / ABOUT).exists() and (path / OLD_ABOUT).exists():
+        name = OLD_ABOUT
+        step.warnings.append(f"rename {OLD_ABOUT} to {ABOUT}, the old name will stop working")
     try:
-        with (path / "info.toml").open("rb") as f:
-            info = tomllib.load(f)
+        with (path / name).open("rb") as f:
+            about = tomllib.load(f)
     except FileNotFoundError:
-        step.broken = "no info.toml"
+        step.broken = f"no {ABOUT}"
         return step
     except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
-        step.broken = f"info.toml: {e}"
+        step.broken = f"{name}: {e}"
         return step
 
-    for key, value in info.items():
-        expected = INFO_KEYS.get(key)
+    for key, value in about.items():
+        expected = ABOUT_KEYS.get(key)
         if expected is None:
-            step.warnings.append(f"unknown key {key!r} in info.toml")
+            step.warnings.append(f"unknown key {key!r} in {name}")
             continue
         # type() and not isinstance(): in Python, True is also an int.
         if type(value) is not expected:
-            step.broken = f"info.toml: {key} must be {TYPE_NAMES[expected]}"
+            step.broken = f"{name}: {key} must be {TYPE_NAMES[expected]}"
             return step
         setattr(step, key, value)
 
     if not step.name:
-        step.broken = "info.toml: name is missing"
+        step.broken = f"{name}: name is missing"
     elif step.contract != CONTRACT:
         step.broken = f"unknown contract {step.contract}, this hausmeister knows contract {CONTRACT}"
     elif not step.update.exists():

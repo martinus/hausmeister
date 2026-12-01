@@ -44,14 +44,14 @@ The Python core knows nothing about specific tools. Each update step is a folder
 
 ```text
 steps/flatpak-user/
-├── info.toml     # required: metadata
+├── about.toml     # required: metadata
 ├── check         # optional executable: does the step apply here?
 └── update        # required executable: do the update
 ```
 
-The folder name is the step id. Steps have the names of the tools that they update (`dnf`, `apt`, `rpm-ostree`, `flatpak-user`), not of the distribution. `check` and `update` can be in any language: bash, Python or anything else with a shebang line and the executable bit set.
+[steps/README.md](steps/README.md) is the short version of this contract for step authors. The folder name is the step id. Steps have the names of the tools that they update (`dnf`, `apt`, `rpm-ostree`, `flatpak-user`), not of the distribution. `check` and `update` can be in any language: bash, Python or anything else with a shebang line and the executable bit set.
 
-### info.toml
+### about.toml
 
 ```toml
 # Updates Flatpak apps that you installed with --user.
@@ -110,7 +110,7 @@ The working directory is `$HOME`.
 - Built-in steps are in `steps/` in the hausmeister repository.
 - Your own steps are in `~/.config/hausmeister/steps/`.
 - A folder of yours with the same id replaces the built-in folder as a whole, not file by file. Thus your `check` never runs with a built-in `update` that expects something different.
-- A folder with a missing or wrong `info.toml`, or with an `update` that is not executable, is a "broken" step. The UI and the overview show it with the reason.
+- A folder with a missing or wrong `about.toml`, or with an `update` that is not executable, is a "broken" step. The UI and the overview show it with the reason.
 
 ### What the core does
 
@@ -406,11 +406,11 @@ hausmeister/
 ├── src/hausmeister/        # the core, one module per concern, see CLAUDE.md
 ├── steps/
 │   ├── dnf/
-│   │   ├── info.toml
+│   │   ├── about.toml
 │   │   ├── check
 │   │   └── update
 │   ├── apt/
-│   │   ├── info.toml
+│   │   ├── about.toml
 │   │   └── update
 │   └── ...                 # 19 folders in version 1
 ├── tests/
@@ -438,14 +438,14 @@ The checkout of a tag is necessary: on a branch, the self-update treats the clon
 **Tests of the core.** Use `unittest` from the standard library. `tests/support.py` puts `src/` on `sys.path`, the tests import from `hausmeister.<module>`.
 
 - Distribution detection: sample `/etc/os-release` files for Fedora, Fedora Atomic (with a fake `ostree-booted` path), Ubuntu 24.04, Linux Mint and an unknown system.
-- Step loader: `needs` with spaces and `|`, a folder of yours replaces a built-in folder as a whole, broken folders (no `info.toml`, wrong TOML, no `name`, `update` not executable, unknown `contract`), the warning for an unknown key.
+- Step loader: `needs` with spaces and `|`, a folder of yours replaces a built-in folder as a whole, broken folders (no `about.toml`, wrong TOML, no `name`, `update` not executable, unknown `contract`), the warning for an unknown key.
 - `check`: exit 0, exit 1, and a check that runs too long (with a short timeout in the test).
 - Runner, with the sample steps in `tests/fixtures/steps/`: success, a failure that does not stop the run, the reason file, the note file, the reboot file, exit code 127, a changed `VERSION_ID` (with a fake `os-release` path).
 - Config: the rewrite of `[select]` keeps all other bytes. A missing table is added at the end. New steps are found.
 - Self-update: a local bare repository with the tags `v0.1.0` and `v0.2.0`. A clone at `v0.1.0` updates to `v0.2.0`, and both the core and the step folders change. A fake replaces `os.execv`. The skip rules work: local changes, a branch, a remote that is not reachable.
 - The UI logic (cursor, toggle, all, none) is in a pure class without `curses`.
 
-**Step check.** A test for all built-in step folders: each has a valid `info.toml` with `name`, an executable `update`, and an executable `check` if the file exists. No file contains `system-upgrade`, `offline-upgrade`, `rpm-ostree rebase`, `do-release-upgrade` or `--releasever`.
+**Step check.** A test for all built-in step folders: each has a valid `about.toml` with `name`, an executable `update`, and an executable `check` if the file exists. No file contains `system-upgrade`, `offline-upgrade`, `rpm-ostree rebase`, `do-release-upgrade` or `--releasever`.
 
 **Test a step by hand.** Each step runs without the core:
 
@@ -473,9 +473,9 @@ All decisions are made.
 
 | Question | Decision | Reason |
 | --- | --- | --- |
-| Format of a step? | A folder per step: `info.toml`, optional `check`, required `update`. Any language. | You can test a step by hand. Contributors need no Python. |
+| Format of a step? | A folder per step: `about.toml`, optional `check`, required `update`. Any language. | You can test a step by hand. Contributors need no Python. |
 | Names of steps? | After the tool (`dnf`, `apt`), not after the distribution | A new distribution needs only new folders. No distribution variants in the files. |
-| Format of `info.toml` and the config? | TOML | In the standard library, has comments, one format for both. YAML is not in the standard library. |
+| Format of `about.toml` and the config? | TOML | In the standard library, has comments, one format for both. YAML is not in the standard library. |
 | Install and self-update? | git clone. Self-update to the newest `v*` tag. | Simpler than a download with a hash check. A rollback is a checkout of the old tag. |
 | What does the self-update change? | The whole clone: the core and the built-in steps | The core and the steps always come from the same release. Your own steps are outside the clone. |
 | Self-update from tags or from `main`? | Tags | A broken commit on `main` cannot break all your machines. |
@@ -488,5 +488,7 @@ All decisions are made.
 | Reboot when nobody is there? | `--then`, an option per run, not a config setting. Not after a failure. A countdown of 30 s. | You decide each time when you can leave the machine. A failure stays on the screen. The countdown is the last chance to stop it. |
 | Keep the logs of more than one run? | The last 10, each in its own folder with the overview | After a reboot from the end menu, the overview on the screen is gone. `hausmeister log` shows it again. |
 | Config file? | One file. `update --config` rewrites only `[select]`. | Your comments and settings stay untouched. |
+| Name of the step's metadata file? | `about.toml`. Up to v0.3.0 it was `info.toml`, which is still read, with a warning. | Sorted by name, it comes first, before `check` and `update`, in every locale. |
+| Same header in each step script? | Yes: `#!/usr/bin/env bash` and `set -uo pipefail`, checked by a test. No `-e`. The core does not add it. | `-u` finds typos, `pipefail` failed pipes. Steps check exit codes themselves, e.g. `fwupdmgr` returns 2 for nothing to do. A step must also run by hand and in any language, so the core cannot wrap it. |
 | License? | MIT | Short and permissive, the same as the other projects. |
 | One file for the core? | No. Up to v0.3.0 it was one file. Since then it is a package in `src/hausmeister/`, and `hausmeister.py` only starts it. | At 1900 lines, nobody could read the one file at once, and nothing kept its sections apart. Now each module has one concern, and a test checks the layers. The install and the symlink stay the same. |

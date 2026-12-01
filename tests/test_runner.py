@@ -237,7 +237,7 @@ class OverviewTest(unittest.TestCase):
             step("flatpak-system", State.NOT_IN_USE),
             step("apt", State.NOT_INSTALLED, detail="missing apt-get"),
             step("snap", State.NOT_INSTALLED),
-            step("mine", State.BROKEN, detail="no info.toml"),
+            step("mine", State.BROKEN, detail="no about.toml"),
         ]
         results = [
             Result(dnf, "ok", 0, 185.4, reboot=True, received=412_345_678),
@@ -263,7 +263,7 @@ class OverviewTest(unittest.TestCase):
                     " " + "─" * 94,
                     " total                                                                        3m 15s   412.3 MB",
                     "",
-                    " Not in use: flatpak-system. Not installed: apt, snap. Broken: mine (no info.toml).",
+                    " Not in use: flatpak-system. Not installed: apt, snap. Broken: mine (no about.toml).",
                     "",
                     " Reboot needed (dnf).",
                     "",
@@ -331,7 +331,7 @@ class UpdateCommandTest(unittest.TestCase):
     def test_all_ok(self):
         own = self.tmp / "own"
         (own / "ok").mkdir(parents=True)
-        write(own / "ok" / "info.toml", 'name = "Off by default"\ndefault = false\n')
+        write(own / "ok" / "about.toml", 'name = "Off by default"\ndefault = false\n')
         write(own / "ok" / "update", "#!/bin/sh\nexit 1\n", executable=True)
         code, out = self.update(self.tmp / "builtin", own)
         self.assertEqual(code, 0)
@@ -348,7 +348,7 @@ class UpdateCommandTest(unittest.TestCase):
         titles = []
         steps = self.tmp / "steps"
         for i, step_id in enumerate(("a", "b"), 1):
-            write(steps / step_id / "info.toml", f'name = "{step_id}"\norder = {i}\n')
+            write(steps / step_id / "about.toml", f'name = "{step_id}"\norder = {i}\n')
             write(steps / step_id / "update", "#!/bin/sh\nexit 0\n", executable=True)
         run_update([steps], self.os_release, self.tmp / "x", self.out.fileno(), title=titles.append)
         self.assertEqual(titles, ["1/2 a", "2/2 b", "done"])
