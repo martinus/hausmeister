@@ -1,4 +1,4 @@
-"""Run the update files of the selected steps, one after the other, each with
+"""Run the update files of the steps, one after the other, each with
 its output on a new pseudo-terminal, and collect a Result for each.
 
 A new variable for update goes into Runner.run_step, with a row in the table

@@ -43,7 +43,7 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | `system.py` | Paths of the clone and the XDG folders, `warn`, `write_all`, `write_atomic`, `run_quiet` | all |
 | `term.py` | Colours, cbreak mode, reading keys | `test_tmux_menu`, `test_then` |
 | `distro.py` | `/etc/os-release`, `VERSION_ID`, Fedora Atomic | `test_distro` |
-| `steps.py` | The step contract: `About` (about.toml keys), `Step`, `State`, `Status`, loading, `when_installed`, conditions, the run order (phase folders, `after`), `base_env` | `test_steps`, `test_builtin_steps` |
+| `steps.py` | The step contract: `About` (about.toml keys), `Step`, `State`, `Status`, loading in run order (phase folders, then ids), `when_installed`, conditions, `base_env` | `test_steps`, `test_builtin_steps` |
 | `explain.py` | `hausmeister steps`: the run order, and `skip_reason()`, the one place that decides if a step runs | `test_explain` |
 | `config.py` | config.toml: `General` (the `[general]` settings) | `test_tmux_menu` |
 | `selfupdate.py` | git fetch and checkout of the newest `v*` tag, restart with `exec` | `test_self_update` |

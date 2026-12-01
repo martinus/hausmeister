@@ -20,25 +20,6 @@ def skip_reason(step: Step) -> str:
     return ""
 
 
-def tags(step: Step, running: list[str]) -> list[str]:
-    """after and sudo. after names the steps that do not run: the
-    step still runs, `after` only orders."""
-    found = [f"after {other}" + ("" if other in running else ", which does not run") for other in step.after.split()]
-    if step.sudo:
-        found.append("sudo")
-    return found
-
-
-def widths(steps: list[Step], texts: list[str]) -> tuple[int, int]:
-    """The width of the id column, and of the text column after which the tags line up."""
-    return max([14, *(len(s.id) for s in steps)]) + 2, min(44, max([4, *map(len, texts)])) + 2
-
-
-def gap(text: str, width: int) -> str:
-    """The spaces between a text and its tags: at least two."""
-    return " " * max(2, width - len(text))
-
-
 def render_steps(steps: list[Step], distro_name: str, colours: bool) -> str:
     """All steps by phase, in run order. A step that runs has its number in
     the run, the others say why they don't run: red when the step is broken,
@@ -46,7 +27,8 @@ def render_steps(steps: list[Step], distro_name: str, colours: bool) -> str:
     reasons = {s.id: skip_reason(s) for s in steps}
     running = [s.id for s in steps if not reasons[s.id]]
     number = {step_id: n for n, step_id in enumerate(running, 1)}
-    id_width, text_width = widths(steps, [reason or "runs" for reason in reasons.values()])
+    id_width = max([14, *(len(s.id) for s in steps)]) + 2
+    text_width = min(44, max([4, *map(len, reasons.values())])) + 2  # where "sudo" lines up
     heading = f"{paint('Run order', BOLD, colours)} on {distro_name}: {len(running)} of {len(steps)} steps run."
     out = [f" {heading}", ""]
     for phase, in_phase in by_phase(steps):
@@ -59,8 +41,8 @@ def render_steps(steps: list[Step], distro_name: str, colours: bool) -> str:
                 head = paint(f"{number[step.id]:>2}", GREEN + BOLD, colours) + "  " + step.id.ljust(id_width)
                 status = paint("runs", GREEN, colours)
             line = f"   {head}{status}"
-            if extra := " · ".join(tags(step, running)):
-                line += gap(reason or "runs", text_width) + paint(extra, DIM, colours)
+            if step.sudo:
+                line += " " * max(2, text_width - len(reason or "runs")) + paint("sudo", DIM, colours)
             out.append(line)
         out.append("")
     return "\n".join(out).rstrip() + "\n"

@@ -1,8 +1,8 @@
 """The step folders: the contract with about.toml, condition and update, loading
 the folders, and finding out which steps apply on this machine.
 
-steps/ has a folder NN_name per phase, and in it a folder per step. The phases
-run in the order of their folder names.
+steps/ has a folder NN_name per phase, and in it a folder per step. The run
+order is the order of the folder names: the phases, and the ids in a phase.
 
 steps/README.md describes the contract. A new key in about.toml is a new
 field in About. A new variable for the steps goes into base_env(), or for update only
@@ -55,7 +55,6 @@ class About:
 
     description: str = ""  # what it updates, for the people who read the folder
     when_installed: str = ""  # programs in PATH. "a b": all of them, "a | b": one of them
-    after: str = ""  # ids of steps that run before this one, if they run at all
     sudo: bool = False
 
 
@@ -125,13 +124,13 @@ def load_step(path: Path) -> Step:
 
 
 def load_steps(root: Path) -> list[Step]:
-    """Load the steps of all phase folders in root, in run order. Other
-    entries of root, like README.md, are not phases."""
+    """Load the steps of all phase folders in root, in run order: by phase
+    folder, then by id. Other entries of root, like README.md, are not phases."""
     steps: list[Step] = []
     for phase_dir in folders(root.absolute()):  # condition and update run in the home folder
         if PHASE_FOLDER.fullmatch(phase_dir.name):
             steps += map(load_step, folders(phase_dir))
-    return run_order(steps)
+    return steps
 
 
 def folders(path: Path) -> list[Path]:
@@ -146,39 +145,6 @@ def by_phase(steps: list[Step]) -> list[tuple[str, list[Step]]]:
     """The phases in run order, each with its steps in the order of steps."""
     phase_folders = sorted({s.phase_folder for s in steps})
     return [(f.partition("_")[2], [s for s in steps if s.phase_folder == f]) for f in phase_folders]
-
-
-def run_order(steps: list[Step]) -> list[Step]:
-    """The phases in their order. Within a phase, each step comes after the
-    steps in its `after`, and otherwise in id order. An `after` that cannot
-    hold gives a warning. A cycle makes the steps that are left in its phase
-    broken: test_builtin_steps finds it before a release."""
-    phases = by_phase(steps)
-    phase_of = {s.id: i for i, (_, in_phase) in enumerate(phases) for s in in_phase}
-    before: dict[str, set[str]] = {s.id: set() for s in steps}  # step: the steps that must come first
-    for step in steps:
-        for other in step.after.split():
-            if other not in phase_of:
-                step.warnings.append(f"after: there is no step {other!r}")
-            elif phase_of[other] > phase_of[step.id]:
-                step.warnings.append(f"after: {other} runs in a later phase, {phases[phase_of[other]][0]}")
-            elif phase_of[other] == phase_of[step.id] and other != step.id:
-                before[step.id].add(other)
-    by_id = {s.id: s for s in steps}
-    ordered: list[Step] = []
-    for _, in_phase in phases:
-        waiting = {s.id for s in in_phase}
-        while waiting:
-            if ready := min((i for i in waiting if not before[i] & waiting), default=None):
-                waiting.remove(ready)  # one at a time, so that ties go in id order
-                ordered.append(by_id[ready])
-                continue
-            # Nothing is ready: the steps that are left wait for each other in a circle.
-            for step_id in sorted(waiting):
-                by_id[step_id].broken = by_id[step_id].broken or f"after: a cycle in {', '.join(sorted(waiting))}"
-                ordered.append(by_id[step_id])
-            break
-    return ordered
 
 
 def parse_needs(needs: str) -> list[list[str]]:

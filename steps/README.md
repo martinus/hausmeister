@@ -8,17 +8,18 @@ The steps are here, in a folder per phase: `steps/<NN_phase>/<id>/`, see [Order]
 steps/
 ├── 01_prepare/
 ├── 02_system/
-├── 03_tools/
+├── 03_toolchains/
+├── 04_tools/
 │   └── micro/
 │       ├── about.toml   # optional: what the step is, what it needs
 │       ├── condition    # optional, executable: does the step apply here?
 │       └── update       # required, executable: do the update
-└── 04_cleanup/
+└── 05_cleanup/
 ```
 
 ## Quick start
 
-A folder with an `update` script is a complete step. Put it in the folder of its phase, e.g. `steps/03_tools/micro/`, and make the script executable with `chmod +x update`:
+A folder with an `update` script is a complete step. Put it in the folder of its phase, e.g. `steps/04_tools/micro/`, and make the script executable with `chmod +x update`:
 
 ```bash
 #!/usr/bin/env bash
@@ -43,7 +44,6 @@ Every key is optional, and so is the file.
 | --- | --- | --- |
 | `description` | string | One line: what the step updates. |
 | `when_installed` | string | Programs that must be in `PATH`. `"a b"`: all of them. `"a \| b"`: one of them. If one is missing, the step is "not installed", and `hausmeister steps` says which. |
-| `after` | string | Ids of steps that run before this one, if they run at all. |
 | `sudo` | bool, `false` | `true` if `update` uses `$SUDO`. hausmeister asks for the password only when a step that applies has `sudo = true`. |
 
 An unknown key gives a warning, so a typo does not stay hidden. A wrong type makes the step "broken".
@@ -56,21 +56,13 @@ The folder of a step says its phase. A run goes through the phase folders in the
 | --- | --- | --- |
 | `01_prepare` | What must happen before any update: a btrfs snapshot, mounting a backup disk | `btrfs-snapshot` |
 | `02_system` | The system itself: the packages of the distribution, the system image, firmware | `apt`, `dnf`, `rpm-ostree`, `fwupd` |
-| `03_tools` | Everything you use | the others |
-| `04_cleanup` | What comes after all updates: old kernels, caches, unused runtimes | `flatpak-system-unused`, `flatpak-user-unused` |
+| `03_toolchains` | What other tools are built with: cargo needs the new Rust first | `rustup` |
+| `04_tools` | Everything you use | the others |
+| `05_cleanup` | What comes after all updates: old kernels, caches, unused runtimes | `flatpak-system-unused`, `flatpak-user-unused` |
 
-A phase folder is two digits, `_`, and the name of the phase in lower case. A folder with another name is no phase, and its steps don't run: a test checks the names. A new phase is a new folder: renumber the others so that it comes in the right place. A step id is unique over all phases, because `after` only knows the id, and the logs are named after it.
+A phase folder is two digits, `_`, and the name of the phase in lower case. A folder with another name is no phase, and its steps don't run: a test checks the names. A new phase is a new folder: renumber the others so that it comes in the right place. A step id is unique over all phases: the logs are named after it.
 
-Within a phase, the steps run in id order, unless `after` says otherwise. `after` only orders: if the other step is not installed or does not apply, this step still runs. Like `After=` in systemd, it does not pull the other step in.
-
-```toml
-# steps/03_tools/cargo/about.toml: the new toolchain first
-after = "rustup"
-```
-
-- A step in an earlier phase always runs before, without `after`.
-- `after` on a step of a later phase can't hold: a warning, and it is ignored.
-- A circle of steps that wait for each other makes the steps that are left in its phase "broken". A test finds it.
+Within a phase, the steps run in id order. A step that needs another step first goes into a later phase: `cargo` in `04_tools` runs after `rustup` in `03_toolchains`. If the other step is not installed or does not apply, this step still runs.
 
 ## condition
 

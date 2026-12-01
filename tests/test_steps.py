@@ -17,7 +17,7 @@ def process_alive(pid: int) -> bool:
             with open(f"/proc/{pid}/stat") as f:
                 if f.read().rsplit(")", 1)[1].split()[0] == "Z":
                     return False
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):  # gone before or while reading
             return False
         time.sleep(0.05)
     return True
@@ -34,18 +34,18 @@ class LoadStepTest(unittest.TestCase):
         step = self.load()
         self.assertEqual(step.broken, "")
         self.assertEqual(
-            (step.description, step.sudo, step.phase, step.after),
-            ("Test", False, "tools", ""),
+            (step.description, step.sudo, step.phase),
+            ("Test", False, "tools"),
         )
 
     def test_all_keys(self):
-        info = 'description = "D"\nwhen_installed = "a b"\nafter = "x y"\nsudo = true\n'
+        info = 'description = "D"\nwhen_installed = "a b"\nsudo = true\n'
         step = self.load(info=info)
         self.assertEqual(step.broken, "")
         self.assertEqual(step.warnings, [])
         self.assertEqual(
-            (step.description, step.when_installed, step.after, step.sudo),
-            ("D", "a b", "x y", True),
+            (step.description, step.when_installed, step.sudo),
+            ("D", "a b", True),
         )
 
     def test_no_about_file(self):
@@ -127,28 +127,6 @@ class LoadStepsTest(unittest.TestCase):
 
     def test_missing_folder(self):
         self.assertEqual(load_steps(self.tmp / "missing"), [])
-
-    def test_after(self):
-        ids, steps = self.order(a='after = "c"\n', b="", c='after = "d"\n', d="")
-        self.assertEqual(ids, ["b", "d", "c", "a"])
-        self.assertEqual([s.warnings for s in steps.values()], [[], [], [], []])
-
-    def test_after_an_earlier_phase_holds_anyway(self):
-        ids, steps = self.order(a='after = "z"\n', z=("02_system", ""))
-        self.assertEqual((ids, steps["a"].warnings), (["z", "a"], []))
-
-    def test_after_that_cannot_hold(self):
-        ids, steps = self.order(a=("02_system", 'after = "b missing"\n'), b="")
-        self.assertEqual(ids, ["a", "b"])
-        self.assertEqual(
-            steps["a"].warnings, ["after: b runs in a later phase, tools", "after: there is no step 'missing'"]
-        )
-
-    def test_cycle(self):
-        """The steps that are left in the phase are broken, also e, which only waits for the cycle."""
-        ids, steps = self.order(a='after = "b"\n', b='after = "c"\n', c='after = "a"\n', d="", e='after = "a"\n')
-        self.assertEqual(ids, ["d", "a", "b", "c", "e"])
-        self.assertEqual([steps[i].broken for i in "ad"], ["after: a cycle in a, b, c, e", ""])
 
 
 class NeedsTest(unittest.TestCase):

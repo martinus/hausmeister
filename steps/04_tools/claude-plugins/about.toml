@@ -1,3 +1,2 @@
 description = "Claude Code plugin marketplaces"
-after = "claude"
 when_installed = "claude"
