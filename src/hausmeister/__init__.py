@@ -19,6 +19,7 @@ LAYERS = (
     "downloads",  # count the downloads with systemd IP accounting
     "runner",  # run the update files on a pty, one after the other
     "overview",  # the table and the notes at the end of a run
+    "explain",  # hausmeister steps: the run order, and why a step does not run
     "history",  # the run folders: logs, overview.txt, summary.txt
     "power",  # no sleep during the run, reboot, power off, the end menu
     "selection",  # the checkbox UI to choose the steps

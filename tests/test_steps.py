@@ -1,3 +1,4 @@
+import contextlib
 import tempfile
 import time
 import unittest
@@ -146,6 +147,13 @@ class LoadStepsTest(unittest.TestCase):
             b="", a="", c='phase = "system"\n', z='phase = "prepare"\n', y='phase = "cleanup"\n', x='phase = "system"\n'
         )
         self.assertEqual(ids, ["z", "c", "x", "a", "b", "y"])
+
+    def test_relative_folder(self):
+        """condition and update run in the home folder, so their paths are absolute."""
+        make_step(self.tmp / "steps", "a")
+        with contextlib.chdir(self.tmp):
+            [step] = load_steps([Path("steps")])
+        self.assertTrue(step.update.is_absolute())
 
     def test_not_steps(self):
         folder = self.tmp / "steps"

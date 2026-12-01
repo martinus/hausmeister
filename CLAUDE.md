@@ -53,6 +53,7 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | `downloads.py` | Count the downloads per step with systemd IP accounting | `test_downloads` |
 | `runner.py` | `Runner`: run each update on its own pty, Ctrl-C, reasons, `Result` | `test_runner`, `test_overview_logs` |
 | `overview.py` | `RunInfo`, the overview text and the summary line. Pure text. | `test_runner`, `test_overview_logs` |
+| `explain.py` | `hausmeister steps`: the run order, and `skip_reason()`, the one place that decides if a step runs | `test_explain` |
 | `history.py` | The run folders, `RunRecord` (overview.txt, summary.txt), `hausmeister log` | `test_run_history` |
 | `power.py` | No sleep during the run, reboot, power off, the end menu, `--then`, `RunEnd` | `test_then`, `test_tmux_menu` |
 | `selection.py` | The checkbox UI in curses and the text fallback. Logic in `Selection` | `test_config_select` |
@@ -68,6 +69,7 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | Give the steps a new variable | `base_env()` in `steps.py` for check and update, `Runner.run_step()` for update only. Rows in PLAN.md and steps/README.md (a test checks it). |
 | Add a `[general]` setting | A field in `General` in `config.py`, then use `config.general.<name>` in `cli.py`. The config section of README.md. |
 | Explain a failure for all steps | `core_reason()` in `runner.py` |
+| Add a reason why a step does not run | `skip_reason()` in `explain.py`. `hausmeister steps` and the run both use it. |
 | Show something in the overview | `render_overview()` in `overview.py`. The tests compare the whole text. |
 | Keep something per run | `RunRecord` in `history.py` |
 | Do something at the end of a run | `power.py`, called from `finish()` in `cli.py` |

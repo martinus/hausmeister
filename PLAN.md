@@ -387,13 +387,14 @@ fwupd = true
 
 ## CLI
 
-Version 1 has two commands: `update` with two options, and `log` to look at earlier runs. All other settings are in the config file. `hausmeister` without a command shows the help.
+Version 1 has three commands: `update` with two options, `steps` to see what would run, and `log` to look at earlier runs. All other settings are in the config file. `hausmeister` without a command shows the help.
 
 | Command | What it does |
 | --- | --- |
 | `hausmeister update` | Update hausmeister itself, then run all selected steps that apply. Continue on failures, then show the overview. |
 | `hausmeister update --config` | Open the selection UI, save the selection, and stop. |
 | `hausmeister update --then ACTION` | Like `hausmeister update`, then `reboot`, `poweroff` or `reboot-if-needed` after a countdown of 30 seconds, not when a step failed. See [Show the overview](#6-show-the-overview). |
+| `hausmeister steps` | Show all steps in run order, by phase: the number of each step that runs, why each other step does not run (not selected, new, not installed with the missing program, not in use, broken), and `after`, `sudo` and own steps. In colour on a terminal. Changes nothing. |
 | `hausmeister log [N]` | Show the overview of the last run, or of the N-th last run, and the folder of its logs. Works after a reboot. |
 | `hausmeister log --list` | Show one line per kept run, with its number for `hausmeister log N`. |
 | `hausmeister -v`, `--version` | Show the version: `git describe --tags --match 'v*' --always --dirty` of the clone, e.g. `v0.1.0`. `hausmeister update` shows it in its first line and in the overview header. |

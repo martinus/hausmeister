@@ -12,12 +12,13 @@ from pathlib import Path
 
 from hausmeister.distro import KNOWN_DISTROS, OS_RELEASE, OSTREE_BOOTED, Distro, detect_distro
 from hausmeister.downloads import Downloads, start_downloads
+from hausmeister.explain import NEW, skip_reason
 from hausmeister.history import RunRecord, new_run_dir
 from hausmeister.overview import STOPPED_AT_SUDO, STOPPED_CTRL_C, RunInfo, product, render_overview
 from hausmeister.power import RunEnd, no_sleep
 from hausmeister.runner import CtrlC, Result, Runner
 from hausmeister.selfupdate import SelfUpdate
-from hausmeister.steps import State, Status, Step, base_env, evaluate, load_steps
+from hausmeister.steps import Status, Step, base_env, evaluate, load_steps
 from hausmeister.sudo import SudoKeepAlive, get_sudo
 from hausmeister.system import SCRIPT, warn, write_all
 from hausmeister.term import use_colours
@@ -40,18 +41,16 @@ def discover(
 
 
 def steps_to_run(steps: list[Step], selection: dict[str, bool] | None) -> tuple[list[Step], list[str]]:
-    """The selected steps that apply, and notes for the overview. Without a
-    [select] table, the steps with preselect = true run."""
-    applies = [s for s in steps if s.state == State.INSTALLED]
+    """The steps that run, see skip_reason(), and notes for the overview."""
+    to_run = [s for s in steps if not skip_reason(s, selection)]
     if selection is None:
-        note = "No selection saved, so the default steps ran. Run hausmeister update --config to choose."
-        return [s for s in applies if s.preselect], [note]
-    new = [s.id for s in applies if s.id not in selection]
+        return to_run, ["No selection saved, so the default steps ran. Run hausmeister update --config to choose."]
+    new = [s.id for s in steps if skip_reason(s, selection) == NEW]
     notes = []
     if new:
         noun = "step" if len(new) == 1 else "steps"
         notes.append(f"{len(new)} new {noun}: {', '.join(new)}. Run hausmeister update --config.")
-    return [s for s in applies if selection.get(s.id) is True], notes
+    return to_run, notes
 
 
 @dataclasses.dataclass
