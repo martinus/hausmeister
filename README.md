@@ -29,7 +29,7 @@ What it does:
 
 * Updates the system packages with `dnf`, `rpm-ostree` or `apt`, but never to a new distribution release. No Fedora 44 to 45, no Ubuntu 24.04 to 26.04. You do that yourself.
 * Updates your tools: Flatpak, Snap, rustup, cargo, pipx, uv, npm, Claude Code, gh extensions, ... See [Steps](#steps).
-* Asks for the sudo password one time, and keeps it alive during the run.
+* Asks for the sudo password one time, and keeps it alive during the run. If you press Ctrl-C at the prompt, it asks whether to try again, go on without the steps that need root, or quit.
 * Runs inside tmux. Detach with `Ctrl-b d`, run `hausmeister update` again to see it. The tmux status line shows the progress, e.g. `2/7 dnf`.
 * Can reboot or power off when it is done, e.g. `hausmeister update --then reboot-if-needed`. While it runs, the machine does not go to sleep when idle.
 * A failed step does not stop the others. The overview at the end shows what failed, why, and where the log is.

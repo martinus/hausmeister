@@ -19,6 +19,8 @@ from hausmeister.system import short_path
 from hausmeister.term import BOLD, DIM, GREEN, RED, RESET
 
 TAIL_LINES = 5
+STOPPED_CTRL_C = "Stopped with Ctrl-C. The other steps did not run."
+STOPPED_AT_SUDO = "Stopped at the sudo password. No step ran."
 IMPORTANT_LINE = re.compile(r"error|failed|^E:", re.IGNORECASE)
 
 
@@ -77,10 +79,12 @@ def render_overview(
     info: RunInfo,
     results: list[Result],
     ended: datetime.datetime,
-    stopped: bool,
+    stopped: str,
     colours: bool = False,
     extra_notes: Sequence[str] = (),
 ) -> str:
+    """stopped says why the run stopped early, e.g. STOPPED_CTRL_C, or is ""."""
+
     def paint(text: str, colour: str) -> str:
         return f"{colour}{text}{RESET}" if colours else text
 
@@ -88,10 +92,10 @@ def render_overview(
 
     if results:
         out += render_table(results, paint)
-    else:
+    elif not stopped:
         out.append(" No step applies on this machine.")
     if stopped:
-        out.append(" Stopped with Ctrl-C. The other steps did not run.")
+        out.append(f" {stopped}")
     out.append("")
 
     groups = []

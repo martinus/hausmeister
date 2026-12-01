@@ -13,12 +13,12 @@ from pathlib import Path
 from hausmeister.distro import KNOWN_DISTROS, OS_RELEASE, OSTREE_BOOTED, Distro, detect_distro
 from hausmeister.downloads import Downloads, start_downloads
 from hausmeister.history import RunRecord, new_run_dir
-from hausmeister.overview import RunInfo, product, render_overview
+from hausmeister.overview import STOPPED_AT_SUDO, STOPPED_CTRL_C, RunInfo, product, render_overview
 from hausmeister.power import RunEnd, no_sleep
 from hausmeister.runner import CtrlC, Result, Runner
 from hausmeister.selfupdate import SelfUpdate
 from hausmeister.steps import State, Status, Step, base_env, evaluate, load_steps
-from hausmeister.sudo import SudoKeepAlive, cache_sudo
+from hausmeister.sudo import SudoKeepAlive, get_sudo
 from hausmeister.system import SCRIPT, warn, write_all
 from hausmeister.term import use_colours
 
@@ -61,17 +61,22 @@ class RootAccess:
     have_sudo: bool
     downloads: Downloads | None
     env: dict[str, str]  # with $SUDO for the downloads
+    quit: bool = False  # you chose to quit at the sudo password
 
 
 @contextlib.contextmanager
-def root_access(to_run: list[Step], env: dict[str, str]) -> Iterator[RootAccess]:
+def root_access(
+    to_run: list[Step], env: dict[str, str], ask: Callable[[], str] | None, out_fd: int = 1
+) -> Iterator[RootAccess]:
     """Ask for the sudo password if a step needs it, keep it alive, and count
-    the downloads, which needs root too. Everything stops at the end."""
-    if not any(s.sudo for s in to_run):
+    the downloads, which needs root too. Everything stops at the end. ask()
+    reads a key when sudo has no password, see get_sudo()."""
+    root_steps = [s.id for s in to_run if s.sudo]
+    if not root_steps:
         yield RootAccess(True, None, env)
         return
-    if not cache_sudo():
-        yield RootAccess(False, None, env)
+    if not (have_sudo := get_sudo(root_steps, ask, out_fd)):
+        yield RootAccess(False, None, env, quit=have_sudo is None)
         return
     with SudoKeepAlive(), contextlib.ExitStack() as stack:
         downloads = start_downloads()
@@ -99,10 +104,12 @@ def run_update(
     self_result: SelfUpdate | None = None,
     running_version: str = "",
     title: Callable[[str], None] | None = None,
+    ask: Callable[[], str] | None = None,
 ) -> RunEnd:
     """Run the selected steps that apply. With runs_dir, the run gets its own
     folder there, see history.py. title(text) shows the progress, e.g.
-    "2/7 dnf", and at the end "done"."""
+    "2/7 dnf", and at the end "done". ask() reads a key when you are at the
+    terminal, see get_sudo()."""
     show = title or (lambda text: None)
     distro, steps, env = discover(steps_dirs, os_release, ostree_booted)
     write_all(out_fd, f"{product(running_version)} · {distro.name}\n")
@@ -112,22 +119,29 @@ def run_update(
     info = RunInfo(distro, steps, started, notes, running_version)
     record = RunRecord(new_run_dir(runs_dir, started) if runs_dir else None, info)
     first = [self_line(self_result)] if self_result else []
-    record.save(first, False, started, "Not finished: no step has started.", "not finished")
+    record.save(first, "", started, "Not finished: no step has started.", "not finished")
 
     def before_step(step: Step, position: str, results: list[Result]) -> None:
         show(f"{position} {step.id}")
         now = datetime.datetime.now()
         line = f"Not finished: {step.id} started at {now:%H:%M:%S} and has not ended."
-        record.save(first + results, False, now, line, "not finished")
+        record.save(first + results, "", now, line, "not finished")
 
     # Ctrl-C only stops steps, until the overview is saved and shown: also a
     # press right after the last step must not end hausmeister without it.
     # The sudo prompt comes before: there, Ctrl-C only cancels the prompt.
     ctrl_c = CtrlC()
-    with root_access(to_run, env) as root, ctrl_c.counting():
-        with no_sleep():
-            runner = Runner(root.env, out_fd, os_release, record.folder, root.downloads, root.have_sudo, ctrl_c=ctrl_c)
-            results, stopped = runner.run_steps(to_run, before_step)
+    with root_access(to_run, env, ask, out_fd) as root, ctrl_c.counting():
+        if root.quit:
+            results: list[Result] = []
+            stopped = STOPPED_AT_SUDO
+        else:
+            with no_sleep():
+                runner = Runner(
+                    root.env, out_fd, os_release, record.folder, root.downloads, root.have_sudo, ctrl_c=ctrl_c
+                )
+                results, ended_early = runner.run_steps(to_run, before_step)
+            stopped = STOPPED_CTRL_C if ended_early else ""
         results = first + results
         ended = datetime.datetime.now()
         record.save(results, stopped, ended)
