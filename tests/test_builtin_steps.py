@@ -133,13 +133,16 @@ class BtrfsSnapshotTest(unittest.TestCase):
         write(bin_dir / "mktemp", f"#!/bin/sh\necho {top}\n", executable=True)
         for program in ("mount", "umount"):
             write(bin_dir / program, f'#!/bin/sh\necho "{program} $*" >> {calls}\n', executable=True)
-        btrfs = 'case "$2" in snapshot) mkdir "$5";; delete) rmdir "$3";; esac\n'
+        # Like btrfs, the fake prints the path, through the temporary mount.
+        btrfs = 'echo "btrfs $*"; case "$2" in snapshot) mkdir "$5";; delete) rmdir "$3";; esac\n'
         write(bin_dir / "btrfs", f"#!/bin/sh\n{btrfs}", executable=True)
         note = tmp / "note"
         env = dict(os.environ, PATH=f"{bin_dir}:/usr/bin:/bin", SUDO="", HAUSMEISTER_NOTE=str(note))
         result = subprocess.run([STEPS / "btrfs-snapshot" / "update"], env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(calls.read_text(), f"mount -o subvolid=5 /dev/fake {top}\numount {top}\n")
+        self.assertNotIn(str(top), result.stdout)  # it is gone after the step
+        self.output = result.stdout
         new = [n for n in sorted(p.name for p in snapshots.iterdir()) if n not in names]
         self.assertEqual(len(new), 1)
         self.assertRegex(new[0], r"^root\.\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d$")
@@ -160,6 +163,7 @@ class BtrfsSnapshotTest(unittest.TestCase):
         old = [f"root.2020-01-0{day}T04-00-00" for day in range(1, 6)]
         kept, note = self.run_step(*old)
         self.assertEqual(kept, old[3:])
+        self.assertIn("Deleting the old snapshot root.2020-01-01T04-00-00\n", self.output)
         self.assertTrue(note.endswith(", 3 kept\n"), note)
 
     def test_deletes_only_its_own_snapshots(self):
