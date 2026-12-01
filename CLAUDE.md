@@ -49,12 +49,11 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | `selfupdate.py` | git fetch and checkout of the newest `v*` tag, restart with `exec` | `test_self_update` |
 | `tmux.py` | Start or attach the tmux session, window name, run in progress | `test_tmux_menu`, `test_self_update` |
 | `sudo.py` | `sudo -v` once, the question when sudo gets no password (`get_sudo`), keep the cache alive | `test_sudo` |
-| `downloads.py` | Count the downloads per step with systemd IP accounting | `test_downloads` |
 | `runner.py` | `Runner`: run each update on its own pty, Ctrl-C, reasons, `Result` | `test_runner`, `test_overview_logs` |
 | `overview.py` | `RunInfo`, the overview text and the summary line. Pure text. | `test_runner`, `test_overview_logs` |
 | `history.py` | The run folders, `RunRecord` (overview.txt, summary.txt), `hausmeister log` | `test_run_history` |
 | `power.py` | No sleep during the run, reboot, power off, the end menu, `--then`, `RunEnd` | `test_then`, `test_tmux_menu` |
-| `update.py` | One update run: discover, choose, root access, run, overview | `test_runner`, `test_sudo`, `test_downloads` |
+| `update.py` | One update run: discover, root access, run, overview | `test_runner`, `test_sudo` |
 | `cli.py` | argparse, `main()`, the phases of `hausmeister update` | `test_tmux_menu`, `test_then` |
 
 ## Where new code goes

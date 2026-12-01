@@ -124,15 +124,15 @@ step fails with "a password is required".
 ```text
  hausmeister v0.4.0 · Fedora Linux 44 · 04:19 to 04:23
 
-                                                                                time    download
+                                                                                time
  ok        self            v0.3.0 → v0.4.0                                        1s
- ok        dnf                                                                3m 05s    412.3 MB
- ok        flatpak-user                                                           9s   1187.0 MB
- ok        fwupd           Firmware updates available. Run: fwupdmgr update       4s      0.1 MB
- FAILED    rustup                                                                 6s      0.0 MB
- ok        pipx                                                                  12s     23.4 MB
- ───────────────────────────────────────────────────────────────────────────────────────────────
- total                                                                        3m 37s   1622.8 MB
+ ok        dnf                                                                3m 05s
+ ok        flatpak-user                                                           9s
+ ok        fwupd           Firmware updates available. Run: fwupdmgr update       4s
+ FAILED    rustup                                                                 6s
+ ok        pipx                                                                  12s
+ ───────────────────────────────────────────────────────────────────────────────────
+ total                                                                        3m 37s
 
  Not in use: flatpak-system. Not installed: apt, snap, npm.
 
@@ -146,36 +146,12 @@ step fails with "a password is required".
  [r] reboot · [p] power off · [q] quit
 ```
 
-Time and download are right aligned, so the long and the big steps stand out. MB is 1 000 000 bytes, with one
-decimal, so the points line up. The time in the header includes the checks and the sudo prompt.
+The time is right aligned, so the long steps stand out. The time in the header includes the checks and the sudo
+prompt.
 
 The reason of a failure comes from the reason file of the step, else from `core_reason()`, rules for all steps:
 "sudo: a password is required" in the output, exit code 127 and 126, a signal, `Ctrl-C`. Without one, there is no
 "Reason" line. Below it come up to 5 lines of output: lines with `error`, `failed` or `E:`, else the last ones.
-
-### Downloads
-
-Only the traffic of the steps counts, not a video stream or a Steam download at the same time. That needs the IP
-accounting of systemd, which counts per cgroup:
-
-1. After `sudo -v`, hausmeister makes a slice `hausmeister_<pid>.slice` with `IPAccounting=yes`, through
-   `StartTransientUnit` with `sudo -n busctl`. A `cat` that only waits keeps it alive between the steps, and when
-   hausmeister ends, also after a crash, `cat` ends and the slice goes away. No `-` in the name: it would make a parent
-   slice.
-2. Each step starts as a small `sh` that waits for a line on a pipe. hausmeister moves it into a new scope of the
-   slice, waits until `/proc/<pid>/cgroup` shows it, writes the line, and `exec` runs `update` with the same PID and
-   terminal. hausmeister itself stays where it is: in a system scope it would lose its session, and polkit would ask
-   for a password for the reboot.
-3. `pam_systemd` moves a sudo command into a session of root, out of the slice. So `$SUDO` becomes
-   `sudo -n systemd-run --scope --quiet --collect --slice=... --`, which runs the command in a scope of the slice, with
-   the same terminal, exit code and `Ctrl-C`.
-4. `systemctl show` reads the counter before and after each step, without root.
-5. A step that downloads in a daemon names it in `services`, e.g. `rpm-ostreed.service`. Its accounting is turned on
-   until the next reboot, and its counter adds to the step.
-
-Why not something simpler: the counters in `/sys/class/net` count all traffic of the machine, and the user manager
-can't attach BPF to a cgroup. So the column needs root and cgroup v2, and comes only when a step uses sudo. The
-traffic inside distrobox containers does not count.
 
 ### The end of a run
 
@@ -214,6 +190,7 @@ the process ends, also after a crash.
 | Own steps? | No. Up to v0.5.1 a folder in `~/.config/hausmeister/steps/<id>/` added a step or replaced a built-in one. Now all steps are in the clone. A new step is a pull request. | Not needed, and it cost code: a second place to load from, the rule for replacing, and the keys of old steps kept alive with warnings. The steps in the clone always match the core of the same release. |
 | Checks for bad step folders? | Only what keeps a run going: a broken step shows red and does not run. No `contract` version, a cycle in `after` breaks the rest of its phase. `test_builtin_steps` finds the rest before a release. | All steps are in the clone, so a mistake in a step folder comes from a commit here, and the tests are the place to find it. |
 | Choose the steps? | No. Each step that applies runs. Up to v0.7.0 `hausmeister steps --select` showed a checkbox list in curses and saved the choice in `[select]` of the config, and the key `preselect` said what the first run selected. | A step applies only when its tool is installed, so the list was a second answer to the same question. It cost a curses UI, a byte-preserving rewrite of the config, the first-run flow and a rule for new steps. To turn a step off, remove its tool. If that is ever not enough, a list of steps to skip in `[general]` is a few lines. |
+| Count the downloads of each step? | No. From v0.3.0 to v0.7.0 each step ran in a systemd scope with `IPAccounting=yes`, and the overview had a column in MB. | It was the most fragile part of the core: a transient slice through `sudo busctl`, a process to keep it alive, each step held on a pipe until it was moved into its scope, `systemd-run` behind `$SUDO`, and the key `services` for steps that download in a daemon. It needed root and cgroup v2, and missed distrobox. The time of a step says enough. |
 | Options? | Only `--then`. Everything else is in the config. No dry run. | `hausmeister steps` shows what would run. The tests cover the core, and you can run each step by hand. |
 | `apt-get full-upgrade` or `upgrade`? | `full-upgrade` | Both stay in the current release. You watch the run in tmux and can stop it. |
 | Install firmware updates? | No. `fwupd` only reports them. | Firmware updates can need a reboot, so you install them yourself. |

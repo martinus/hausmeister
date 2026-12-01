@@ -27,7 +27,6 @@ from types import FrameType
 from typing import BinaryIO
 
 from hausmeister.distro import OS_RELEASE, version_id
-from hausmeister.downloads import Downloads
 from hausmeister.steps import Status, Step
 from hausmeister.sudo import NO_SUDO
 from hausmeister.system import first_line, write_all
@@ -54,7 +53,6 @@ class Result:
     tail: list[str] = dataclasses.field(default_factory=list)
     ran: bool = True
     log: Path | None = None
-    received: int | None = None  # bytes from the network while the step ran
 
     @property
     def failed(self) -> bool:
@@ -105,19 +103,12 @@ def copy_window_size(src_fd: int, dst_fd: int) -> None:
         pass
 
 
-# Waits for a line on the pipe with the file descriptor $1, then runs the step.
-# In the meantime, hausmeister moves the process into its scope. If exec
-# fails, sh says why and exits with 127 or 126, like the step would.
-HOLD = 'read -r _ <&"$1"; shift; exec "$@"'
-
-
 def spawn_update(
     argv: list[str],
     env: dict[str, str],
     cwd: Path,
     out_fd: int,
     log: BinaryIO | None = None,
-    move: Callable[[int], object] | None = None,
 ) -> tuple[int, bytes]:
     """Run argv with stdout and stderr on a new pseudo-terminal, and copy its
     output to out_fd and to the binary file log. Returns the exit code and
@@ -127,18 +118,13 @@ def spawn_update(
     the password per terminal (timestamp_type=tty), so `sudo -n` in the step
     finds the password from `sudo -v` in the same terminal. Ctrl-C reaches the
     step directly, because it is in the foreground process group.
-
-    With move, the step waits until move(pid) is done, e.g. Downloads.move.
     """
     master, slave = pty.openpty()
     copy_window_size(out_fd, slave)
-    hold = os.pipe() if move else None
-    if hold:
-        argv = ["sh", "-c", HOLD, "sh", str(hold[0]), *argv]
     try:
-        proc = subprocess.Popen(argv, stdout=slave, stderr=slave, env=env, cwd=cwd, pass_fds=(hold[0],) if hold else ())
+        proc = subprocess.Popen(argv, stdout=slave, stderr=slave, env=env, cwd=cwd)
     except OSError as e:
-        for fd in (master, slave, *(hold or ())):
+        for fd in (master, slave):
             os.close(fd)
         message = f"hausmeister: cannot run {argv[0]}: {e.strerror}\n".encode()
         write_all(out_fd, message)
@@ -146,14 +132,6 @@ def spawn_update(
         return (127 if e.errno == errno.ENOENT else 126), message
     os.close(slave)
     try:
-        if hold and move:
-            os.close(hold[0])
-            try:
-                move(proc.pid)  # if it fails, the step runs anyway
-            finally:
-                with contextlib.suppress(OSError):  # sh is gone, e.g. after Ctrl-C
-                    os.write(hold[1], b"\n")
-                os.close(hold[1])
         tail = copy_output(master, proc, out_fd, log)
     finally:
         os.close(master)
@@ -227,7 +205,6 @@ class Runner:
     out_fd: int = 1
     os_release: Path = OS_RELEASE
     log_dir: Path | None = None  # the folder of the run: <step>.log
-    downloads: Downloads | None = None
     have_sudo: bool = True  # False: the steps with sudo = true fail without running
     ctrl_c: CtrlC = dataclasses.field(default_factory=CtrlC)
 
@@ -257,7 +234,6 @@ class Runner:
         write_all(self.out_fd, f"\n── {header} ──\n")
         presses = len(self.ctrl_c.times)
         release = version_id(self.os_release)  # read before each step: only the step that changed it fails
-        downloads = self.downloads if self.downloads and self.downloads.ok else None  # a move failed before
         log_path = self.log_dir / f"{step.id}.log" if self.log_dir else None
         with tempfile.TemporaryDirectory(prefix=f"hausmeister-{step.id}-") as tmp, self.open_log(log_path) as log:
             files = Path(tmp)
@@ -269,9 +245,7 @@ class Runner:
                 HAUSMEISTER_REBOOT=str(files / "reboot"),
             )
             start = time.monotonic()
-            counters = downloads.counters(step.services.split()) if downloads else {}
-            move = downloads.move if downloads else None
-            exit_code, output = spawn_update([str(step.update)], env, Path.home(), self.out_fd, log, move)
+            exit_code, output = spawn_update([str(step.update)], env, Path.home(), self.out_fd, log)
             result = Result(
                 step=step,
                 status=Status.OK if exit_code == 0 else Status.FAILED,
@@ -282,7 +256,6 @@ class Runner:
                 reboot=(files / "reboot").exists(),
                 tail=last_lines(output),
                 log=log_path if log else None,
-                received=downloads.received_since(counters) if downloads else None,
             )
         cancelled = len(self.ctrl_c.times) > presses and exit_code != 0
         if cancelled:

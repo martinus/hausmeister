@@ -8,14 +8,9 @@ import stat
 import sys
 import tempfile
 from pathlib import Path
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-
-# Never move the test process into a systemd scope with the real sudo, e.g.
-# when the sudo password is still cached. For all tests: DownloadsTest uses fakes.
-mock.patch("hausmeister.update.start_downloads", lambda: None).start()
 
 # No test may touch the real config, logs or lock in your home folder. Tests
 # that need these folders set their own.
