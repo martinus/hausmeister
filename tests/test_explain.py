@@ -11,29 +11,22 @@ from hausmeister.cli import main
 from hausmeister.config import config_path
 from hausmeister.explain import render_steps, skip_reason
 from hausmeister.steps import State
-from hausmeister.term import DIM, GREEN, RED, YELLOW
+from hausmeister.term import DIM, GREEN, RED
 
 step = fake_step
 
 
 class SkipReasonTest(unittest.TestCase):
     def test_reasons(self):
-        selection = {"a": True, "b": False}
         cases = [
             (step("a"), ""),
-            (step("b"), "not selected"),
-            (step("c"), "new, not selected yet"),
             (step("a", State.NOT_INSTALLED, detail="missing apt-get"), "not installed, missing apt-get"),
             (step("a", State.NOT_IN_USE), "not in use here, its condition says no"),
             (step("a", State.BROKEN, detail="update is not executable"), "broken: update is not executable"),
         ]
         for s, reason in cases:
             with self.subTest(reason=reason):
-                self.assertEqual(skip_reason(s, selection), reason)
-
-    def test_without_selection_the_preselected_run(self):
-        self.assertEqual(skip_reason(step("a"), None), "")
-        self.assertEqual(skip_reason(step("a", preselect=False), None), "not preselected")
+                self.assertEqual(skip_reason(s), reason)
 
 
 class RenderStepsTest(unittest.TestCase):
@@ -44,59 +37,46 @@ class RenderStepsTest(unittest.TestCase):
             step("apt", State.NOT_INSTALLED, phase="02_system", sudo=True, detail="missing apt-get"),
             step("rustup"),
             step("cargo", after="rustup"),
-            step("uv"),
+            step("uv", State.NOT_IN_USE),
             step("mine", State.BROKEN, detail="update is not executable"),
         ]
 
     def test_text(self):
-        selection = {"snapshot": True, "dnf": True, "rustup": True, "cargo": True}
         self.assertEqual(
-            render_steps(self.steps(), selection, DISTRO.name, "~/config.toml", colours=False),
+            render_steps(self.steps(), DISTRO.name, colours=False),
             "\n".join(
                 [
                     " Run order on Fedora Linux 44: 4 of 7 steps run.",
-                    " The selection is in ~/config.toml.",
                     "",
                     " prepare",
                     "    1  snapshot        runs",
                     "",
                     " system",
-                    "    2  dnf             runs                              sudo",
-                    "    –  apt             not installed, missing apt-get    sudo",
+                    "    2  dnf             runs                                    sudo",
+                    "    –  apt             not installed, missing apt-get          sudo",
                     "",
                     " tools",
                     "    3  rustup          runs",
-                    "    4  cargo           runs                              after rustup",
-                    "    –  uv              new, not selected yet",
+                    "    4  cargo           runs                                    after rustup",
+                    "    –  uv              not in use here, its condition says no",
                     "    –  mine            broken: update is not executable",
-                    "",
-                    " Choose the steps with: hausmeister steps --select",
                     "",
                 ]
             ),
         )
 
     def test_colours(self):
-        """Green runs, yellow is your choice, red is broken, dim is not on this machine."""
-        text = render_steps(self.steps(), {"dnf": True}, DISTRO.name, "~/config.toml", colours=True)
+        """Green runs, red is broken, dim is not on this machine."""
+        text = render_steps(self.steps(), DISTRO.name, colours=True)
         self.assertIn(f"{GREEN}runs", text)
-        self.assertIn(f"{YELLOW}new, not selected yet", text)
         self.assertIn(f"{RED}broken: update is not executable", text)
         self.assertIn(f"{DIM}not installed, missing apt-get", text)
 
     def test_after_a_step_that_does_not_run(self):
         """cargo still runs: after only orders."""
         steps = [step("rustup", State.NOT_INSTALLED, detail="missing rustup"), step("cargo", after="rustup")]
-        text = render_steps(steps, {"cargo": True}, DISTRO.name, "~/config.toml", colours=False)
+        text = render_steps(steps, DISTRO.name, colours=False)
         self.assertIn("    1  cargo           runs                           after rustup, which does not run", text)
-
-    def test_without_selection(self):
-        text = render_steps([step("a")], None, DISTRO.name, "~/config.toml", colours=False)
-        self.assertIn(" No selection in ~/config.toml yet, so the preselected steps run.\n", text)
-
-    def test_all_chosen_needs_no_hint(self):
-        text = render_steps([step("a")], {"a": True}, DISTRO.name, "~/config.toml", colours=False)
-        self.assertNotIn("hausmeister steps --select", text)
 
 
 class StepsCommandTest(unittest.TestCase):

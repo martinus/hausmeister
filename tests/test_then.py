@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import write
+import support  # noqa: F401  (puts src/ on sys.path)
 
 from hausmeister.cli import main
 from hausmeister.power import RunEnd, countdown, no_sleep, run_then, systemctl_unattended, then_action
@@ -211,7 +211,6 @@ class MainThenTest(unittest.TestCase):
 
     def setUp(self):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        write(tmp / "hausmeister" / "config.toml", "[select]\n")
         self.enterContext(mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(tmp), XDG_STATE_HOME=str(tmp)))
         self.enterContext(mock.patch.object(os, "geteuid", return_value=1000))
         self.enterContext(mock.patch.object(os, "isatty", return_value=False))

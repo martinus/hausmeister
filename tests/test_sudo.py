@@ -140,7 +140,6 @@ class UpdateWithSudoTest(unittest.TestCase):
         steps = self.tmp / "steps"
         make_step(steps, "absent", info='description = "N"\nsudo = true\nwhen_installed = "hausmeister-test-missing"\n')
         make_step(steps, "unused", info='description = "N"\nsudo = true\n', condition="exit 1\n")
-        make_step(steps, "off", info='description = "N"\nsudo = true\npreselect = false\n')
         make_step(steps, "user")
         code, _ = self.update(steps)
         self.assertEqual(code, 0)

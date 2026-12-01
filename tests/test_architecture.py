@@ -165,7 +165,12 @@ class ReadableTest(unittest.TestCase):
         """support puts src/ on sys.path. ruff keeps it above hausmeister."""
         for path in sorted((ROOT / "tests").glob("test_*.py")):
             module = tree(path)
-            support = [n.lineno for n in module.body if isinstance(n, ast.ImportFrom) and n.module == "support"]
+            support = [
+                n.lineno
+                for n in module.body
+                if (isinstance(n, ast.ImportFrom) and n.module == "support")
+                or (isinstance(n, ast.Import) and any(a.name == "support" for a in n.names))
+            ]
             ours = [node.lineno for node, _ in hausmeister_imports(module)]
             if ours:
                 with self.subTest(test=path.name):

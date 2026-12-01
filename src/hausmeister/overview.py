@@ -40,7 +40,6 @@ class RunInfo:
     distro: Distro
     steps: list[Step]  # all steps, also the ones that do not apply
     started: datetime.datetime
-    notes: list[str] = dataclasses.field(default_factory=list)
     version: str = ""  # of hausmeister, e.g. "v0.4.0"
 
 
@@ -116,7 +115,7 @@ def render_overview(
         groups.append(f"Broken: {', '.join(broken)}.")
     if groups:
         out += [" " + " ".join(groups), ""]
-    for note in [*info.notes, *extra_notes]:
+    for note in extra_notes:
         out += [f" {note}", ""]
 
     reboot = [r.step.id for r in results if r.reboot]

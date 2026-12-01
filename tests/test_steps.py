@@ -34,21 +34,18 @@ class LoadStepTest(unittest.TestCase):
         step = self.load()
         self.assertEqual(step.broken, "")
         self.assertEqual(
-            (step.description, step.sudo, step.phase, step.after, step.preselect),
-            ("Test", False, "tools", "", True),
+            (step.description, step.sudo, step.phase, step.after),
+            ("Test", False, "tools", ""),
         )
 
     def test_all_keys(self):
-        info = (
-            'description = "D"\nwhen_installed = "a b"\nafter = "x y"\nsudo = true\n'
-            'services = "s.service"\npreselect = false\n'
-        )
+        info = 'description = "D"\nwhen_installed = "a b"\nafter = "x y"\nsudo = true\nservices = "s.service"\n'
         step = self.load(info=info)
         self.assertEqual(step.broken, "")
         self.assertEqual(step.warnings, [])
         self.assertEqual(
-            (step.description, step.when_installed, step.after, step.sudo, step.services, step.preselect),
-            ("D", "a b", "x y", True, "s.service", False),
+            (step.description, step.when_installed, step.after, step.sudo, step.services),
+            ("D", "a b", "x y", True, "s.service"),
         )
 
     def test_no_about_file(self):

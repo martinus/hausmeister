@@ -51,15 +51,14 @@ ln -s ~/.local/share/hausmeister/hausmeister.py ~/.local/bin/hausmeister
 ## Use
 
 ```bash
-hausmeister update                          # update everything you selected
+hausmeister update                          # run every step that applies here
 hausmeister steps                           # what would run, in which order, and why not
-hausmeister steps --select                  # choose the steps, save them, and stop
 hausmeister update --then reboot-if-needed  # reboot when done, if a step needs it
 hausmeister log                             # the overview of the last run (log 2: the one before)
 hausmeister log --list                      # one line per kept run
 ```
 
-The first run shows the list of steps before it starts. The steps that apply to your machine are selected. Run it as yourself, not with sudo.
+Each step that applies to your machine runs: its tool is installed, and its condition says yes. Run it as yourself, not with sudo.
 
 ```mermaid
 flowchart LR
@@ -142,16 +141,12 @@ A tool that is missing is welcome as a pull request. [steps/README.md](steps/REA
 
 ## Config
 
-`~/.config/hausmeister/config.toml`. `hausmeister steps --select` rewrites only `[select]`, your comments stay.
+`~/.config/hausmeister/config.toml`. It is optional, these are the defaults:
 
 ```toml
 [general]
 tmux = true          # false: run in the current terminal
 self_update = true   # false: stay at the version you checked out
-
-[select]             # written by hausmeister steps --select
-dnf = true
-flatpak-user = false
 ```
 
 ## More

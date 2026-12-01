@@ -33,7 +33,7 @@ description = "Plugins of the micro editor"
 when_installed = "micro"
 ```
 
-Run `hausmeister steps --select` to select it.
+`hausmeister steps` shows where it runs, or why it doesn't.
 
 ## about.toml
 
@@ -41,12 +41,11 @@ Every key is optional, and so is the file.
 
 | Key | Type, default | Meaning |
 | --- | --- | --- |
-| `description` | string | One line: what the step updates. Shown in the selection list. |
-| `when_installed` | string | Programs that must be in `PATH`. `"a b"`: all of them. `"a \| b"`: one of them. If one is missing, the step is "not installed", and the selection list says which. |
+| `description` | string | One line: what the step updates. |
+| `when_installed` | string | Programs that must be in `PATH`. `"a b"`: all of them. `"a \| b"`: one of them. If one is missing, the step is "not installed", and `hausmeister steps` says which. |
 | `after` | string | Ids of steps that run before this one, if they run at all. |
-| `sudo` | bool, `false` | `true` if `update` uses `$SUDO`. hausmeister asks for the password only when a selected step that applies has `sudo = true`. |
+| `sudo` | bool, `false` | `true` if `update` uses `$SUDO`. hausmeister asks for the password only when a step that applies has `sudo = true`. |
 | `services` | string | systemd services that download for the step, e.g. `"snapd.service"`. Their downloads count for the step. |
-| `preselect` | bool, `true` | Selected on the first run when it applies. |
 
 An unknown key gives a warning, so a typo does not stay hidden. A wrong type makes the step "broken".
 
@@ -61,9 +60,9 @@ The folder of a step says its phase. A run goes through the phase folders in the
 | `03_tools` | Everything you use | the others |
 | `04_cleanup` | What comes after all updates: old kernels, caches, unused runtimes | `flatpak-system-unused`, `flatpak-user-unused` |
 
-A phase folder is two digits, `_`, and the name of the phase in lower case. A folder with another name is no phase, and its steps don't run: a test checks the names. A new phase is a new folder: renumber the others so that it comes in the right place. A step id is unique over all phases, because `[select]` and `after` only know the id.
+A phase folder is two digits, `_`, and the name of the phase in lower case. A folder with another name is no phase, and its steps don't run: a test checks the names. A new phase is a new folder: renumber the others so that it comes in the right place. A step id is unique over all phases, because `after` only knows the id, and the logs are named after it.
 
-Within a phase, the steps run in id order, unless `after` says otherwise. `after` only orders: if the other step is not installed, not selected or does not apply, this step still runs. Like `After=` in systemd, it does not pull the other step in.
+Within a phase, the steps run in id order, unless `after` says otherwise. `after` only orders: if the other step is not installed or does not apply, this step still runs. Like `After=` in systemd, it does not pull the other step in.
 
 ```toml
 # steps/03_tools/cargo/about.toml: the new toolchain first
