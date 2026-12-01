@@ -52,7 +52,7 @@ ln -s ~/.local/share/hausmeister/hausmeister.py ~/.local/bin/hausmeister
 
 ```bash
 hausmeister update                          # update everything you selected
-hausmeister update --config                 # choose the steps, then stop
+hausmeister config                          # choose the steps, save them, and stop
 hausmeister update --then reboot-if-needed  # reboot when done, if a step needs it
 hausmeister steps                           # what would run, in which order, and why not
 hausmeister log                             # the overview of the last run (log 2: the one before)
@@ -116,14 +116,14 @@ my-backup/
 
 ## Config
 
-`~/.config/hausmeister/config.toml`. `hausmeister update --config` rewrites only `[select]`, your comments stay.
+`~/.config/hausmeister/config.toml`. `hausmeister config` rewrites only `[select]`, your comments stay.
 
 ```toml
 [general]
 tmux = true          # false: run in the current terminal
 self_update = true   # false: stay at the version you checked out
 
-[select]             # written by hausmeister update --config
+[select]             # written by hausmeister config
 dnf = true
 flatpak-user = false
 ```

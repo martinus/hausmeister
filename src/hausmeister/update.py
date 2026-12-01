@@ -44,12 +44,12 @@ def steps_to_run(steps: list[Step], selection: dict[str, bool] | None) -> tuple[
     """The steps that run, see skip_reason(), and notes for the overview."""
     to_run = [s for s in steps if not skip_reason(s, selection)]
     if selection is None:
-        return to_run, ["No selection saved, so the default steps ran. Run hausmeister update --config to choose."]
+        return to_run, ["No selection saved, so the default steps ran. Run hausmeister config to choose."]
     new = [s.id for s in steps if skip_reason(s, selection) == NEW]
     notes = []
     if new:
         noun = "step" if len(new) == 1 else "steps"
-        notes.append(f"{len(new)} new {noun}: {', '.join(new)}. Run hausmeister update --config.")
+        notes.append(f"{len(new)} new {noun}: {', '.join(new)}. Run hausmeister config.")
     return to_run, notes
 
 

@@ -30,7 +30,7 @@ when_installed = "rsync"
 phase = "cleanup"
 ```
 
-Run `hausmeister update --config` to select it.
+Run `hausmeister config` to select it.
 
 ## about.toml
 

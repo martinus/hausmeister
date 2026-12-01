@@ -29,7 +29,7 @@ from hausmeister.steps import State, Step, load_steps
 from hausmeister.system import try_lock
 from hausmeister.update import run_update, steps_to_run
 
-CONFIG = """# hausmeister config. "hausmeister update --config" rewrites only the [select] table.
+CONFIG = """# hausmeister config. "hausmeister config" rewrites only the [select] table.
 
 [general]
 tmux = true   # keep this comment
@@ -244,9 +244,9 @@ class StepsToRunTest(unittest.TestCase):
     def test_selected_steps_and_new_steps(self):
         to_run, notes = steps_to_run(self.steps, {"dnf": True, "off": True, "cargo": False, "apt": True})
         self.assertEqual([s.id for s in to_run], ["dnf", "off"])
-        self.assertEqual(notes, ["1 new step: uv. Run hausmeister update --config."])
+        self.assertEqual(notes, ["1 new step: uv. Run hausmeister config."])
         _, notes = steps_to_run(self.steps, {"dnf": True})
-        self.assertEqual(notes, ["3 new steps: off, cargo, uv. Run hausmeister update --config."])
+        self.assertEqual(notes, ["3 new steps: off, cargo, uv. Run hausmeister config."])
 
     def test_update_runs_only_the_selection(self):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as out:
@@ -260,7 +260,7 @@ class StepsToRunTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn(" ok        ok ", text)
         self.assertNotIn("· fail ·", text)
-        self.assertIn(" 1 new step: note. Run hausmeister update --config.", text)
+        self.assertIn(" 1 new step: note. Run hausmeister config.", text)
 
 
 class MainConfigTest(unittest.TestCase):
@@ -291,8 +291,9 @@ class MainConfigTest(unittest.TestCase):
 
     def test_config_saves_and_stops(self):
         write(self.path, "[general]\ntmux = false\n\n[select]\ndnf = true\nmoved-away = true\n")
-        self.assertEqual(self.main(["update", "--config"], tty=True), 0)
+        self.assertEqual(self.main(["config"], tty=True), 0)
         self.assertEqual(self.choose.call_args.args[1], {"dnf", "moved-away"})
+        self.assertIn(" · saves to ", self.choose.call_args.args[2])  # the title names the file
         self.assertEqual(
             self.path.read_text(), "[general]\ntmux = false\n\n[select]\ndnf = false\napt = true\nmoved-away = true\n"
         )
@@ -301,9 +302,20 @@ class MainConfigTest(unittest.TestCase):
 
     def test_config_cancelled(self):
         self.choose.return_value = None
-        self.assertEqual(self.main(["update", "--config"], tty=True), 0)
+        self.assertEqual(self.main(["config"], tty=True), 0)
         self.assertFalse(self.path.exists())
-        self.assertIn("Nothing saved.", self.stdout.getvalue())
+        self.assertRegex(self.stdout.getvalue(), r"Nothing saved, .*config\.toml is as it was\.")
+
+    def test_old_update_config_still_works(self):
+        self.assertEqual(self.main(["update", "--config"], tty=True), 0)
+        self.assertIn("Saved the selection in ", self.stdout.getvalue())
+        self.assertIn("update --config is now: hausmeister config", sys.stderr.getvalue())
+        self.update.assert_not_called()
+
+    def test_config_refuses_root(self):
+        with mock.patch.object(os, "geteuid", return_value=0):
+            self.assertEqual(self.main(["config"], tty=True), 2)
+        self.choose.assert_not_called()
 
     def test_first_run_selects_the_defaults(self):
         self.main(["update"], tty=True)
@@ -316,7 +328,7 @@ class MainConfigTest(unittest.TestCase):
         self.main(["update"], tty=True)
         self.assertEqual(self.update.call_args.kwargs["selection"], {"dnf": False, "apt": True})
         self.assertEqual(self.path.read_text(), "[general\ntmux = false\n")
-        self.assertIn("Fix it, then run hausmeister update --config", sys.stderr.getvalue())
+        self.assertIn("Fix it, then run hausmeister config", sys.stderr.getvalue())
 
     def test_another_run_holds_the_lock(self):
         write(self.path, "[select]\ndnf = true\n")

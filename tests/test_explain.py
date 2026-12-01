@@ -13,7 +13,7 @@ from hausmeister.config import config_path
 from hausmeister.explain import NEW, render_steps, skip_reason
 from hausmeister.steps import State, Step
 from hausmeister.system import BUILTIN_STEPS
-from hausmeister.term import GREEN, RED, YELLOW
+from hausmeister.term import BOLD, DIM, GREEN, RED, RESET
 
 
 def step(step_id, state=State.INSTALLED, **kwargs):
@@ -77,21 +77,29 @@ class RenderStepsTest(unittest.TestCase):
                     " cleanup",
                     "        no steps",
                     "",
-                    " Choose the steps with: hausmeister update --config",
+                    " Choose the steps with: hausmeister config",
                     "",
                 ]
             ),
         )
 
-    def test_colours(self):
+    def test_quiet_colours(self):
+        """A step that runs has a bold number, the others are dim, broken is red."""
         text = render_steps(self.steps(), {"dnf": True}, DISTRO.name, colours=True)
-        self.assertIn(f"{GREEN}runs", text)
-        self.assertIn(f"{YELLOW}new, not selected yet", text)
+        self.assertIn(f"{BOLD} 1{RESET}  dnf", text)
+        self.assertIn(f"{DIM}new, not selected yet", text)
         self.assertIn(f"{RED}broken: update is not executable", text)
+        self.assertNotIn(GREEN, text)
+
+    def test_after_a_step_that_does_not_run(self):
+        """cargo still runs: after only orders."""
+        steps = [step("rustup", State.NOT_INSTALLED, detail="missing rustup"), step("cargo", after="rustup")]
+        text = render_steps(steps, {"cargo": True}, DISTRO.name, colours=False)
+        self.assertIn("    1  cargo         runs                           after rustup, which does not run", text)
 
     def test_all_chosen_needs_no_hint(self):
         text = render_steps([step("a")], {"a": True}, DISTRO.name, colours=False)
-        self.assertNotIn("hausmeister update --config", text)
+        self.assertNotIn("hausmeister config", text)
 
 
 class StepsCommandTest(unittest.TestCase):
