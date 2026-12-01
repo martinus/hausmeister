@@ -36,7 +36,7 @@ class RenderStepsTest(unittest.TestCase):
             step("dnf", phase="02_system", sudo=True),
             step("apt", State.NOT_INSTALLED, phase="02_system", sudo=True, detail="missing apt-get"),
             step("rustup"),
-            step("cargo", after="rustup"),
+            step("cargo"),
             step("uv", State.NOT_IN_USE),
             step("mine", State.BROKEN, detail="update is not executable"),
         ]
@@ -57,7 +57,7 @@ class RenderStepsTest(unittest.TestCase):
                     "",
                     " tools",
                     "    3  rustup          runs",
-                    "    4  cargo           runs                                    after rustup",
+                    "    4  cargo           runs",
                     "    –  uv              not in use here, its condition says no",
                     "    –  mine            broken: update is not executable",
                     "",
@@ -71,12 +71,6 @@ class RenderStepsTest(unittest.TestCase):
         self.assertIn(f"{GREEN}runs", text)
         self.assertIn(f"{RED}broken: update is not executable", text)
         self.assertIn(f"{DIM}not installed, missing apt-get", text)
-
-    def test_after_a_step_that_does_not_run(self):
-        """cargo still runs: after only orders."""
-        steps = [step("rustup", State.NOT_INSTALLED, detail="missing rustup"), step("cargo", after="rustup")]
-        text = render_steps(steps, DISTRO.name, colours=False)
-        self.assertIn("    1  cargo           runs                           after rustup, which does not run", text)
 
 
 class StepsCommandTest(unittest.TestCase):

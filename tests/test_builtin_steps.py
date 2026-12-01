@@ -79,14 +79,14 @@ class BuiltinStepsTest(unittest.TestCase):
                 self.assertTrue(f"`{name}`" in text, f"{name} is missing in steps/README.md")
 
     def test_order(self):
-        """The snapshot first, then the system, the tools, and the cleanup. A
-        tool that uses another tool runs after it: cargo needs the new
-        toolchain of rustup."""
+        """The snapshot first, then the system, the toolchains, the tools, and
+        the cleanup. A tool that uses another tool runs after it: cargo needs
+        the new toolchain of rustup. Within a phase that is the id order."""
         steps = load_steps(STEPS)
         ids = [s.id for s in steps]
-        self.assertEqual(ids[:5], ["btrfs-snapshot", "apt", "dnf", "fwupd", "rpm-ostree"])
+        self.assertEqual(ids[:6], ["btrfs-snapshot", "apt", "dnf", "fwupd", "rpm-ostree", "rustup"])
         self.assertEqual(ids[-2:], ["flatpak-system-unused", "flatpak-user-unused"])
-        self.assertEqual({s.phase for s in steps[5:-2]}, {"tools"})
+        self.assertEqual({s.phase for s in steps[6:-2]}, {"tools"})
         for first, second in (("rustup", "cargo"), ("claude", "claude-plugins")):
             with self.subTest(first=first):
                 self.assertLess(ids.index(first), ids.index(second))

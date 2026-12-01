@@ -71,7 +71,7 @@ flowchart LR
 ## Steps
 
 <details>
-<summary><b>22 built-in steps</b>, in run order: a snapshot first, then the system, your tools, and the cleanup. A step runs only when its program is installed and it applies here.</summary>
+<summary><b>22 built-in steps</b>, in run order: a snapshot first, then the system, the toolchains, your tools, and the cleanup. A step runs only when its program is installed and it applies here.</summary>
 
 | Step | Runs |
 | --- | --- |
@@ -80,6 +80,8 @@ flowchart LR
 | `dnf` | `sudo dnf upgrade --refresh -y` |
 | `fwupd` | `fwupdmgr get-updates`, only reports. You install firmware with `fwupdmgr update`. |
 | `rpm-ostree` | `sudo rpm-ostree upgrade`, Fedora Atomic only |
+| `rustup` | `rustup update` |
+| `cargo` | `cargo install-update -a --git`, needs [cargo-update](https://github.com/nabijaczleweli/cargo-update) |
 | `claude` | `claude update` |
 | `claude-plugins` | `claude plugin marketplace update` |
 | `distrobox` | `distrobox upgrade --all` |
@@ -90,8 +92,6 @@ flowchart LR
 | `micro` | `micro -plugin update` |
 | `npm` | `npm update -g`, only when the global folder belongs to you |
 | `pipx` | `pipx upgrade-all --include-injected` |
-| `rustup` | `rustup update` |
-| `cargo` | `cargo install-update -a --git`, needs [cargo-update](https://github.com/nabijaczleweli/cargo-update) |
 | `snap` | `sudo snap refresh` |
 | `tldr` | `tldr --update` |
 | `uv` | `uv tool upgrade --all` |
@@ -129,12 +129,13 @@ A step is a folder with an `update` script, in any language. The folder name is 
 steps/
 ├── 01_prepare/
 ├── 02_system/
-├── 03_tools/
+├── 03_toolchains/
+├── 04_tools/
 │   └── micro/
 │       ├── about.toml   # optional: when_installed = "micro"
 │       ├── condition    # optional: exit code 0 means the step applies here
 │       └── update       # exit code 0 means success
-└── 04_cleanup/
+└── 05_cleanup/
 ```
 
 A tool that is missing is welcome as a pull request. [steps/README.md](steps/README.md) shows how to write a step: the keys of `about.toml`, the variables a step gets, and what it can tell the overview.

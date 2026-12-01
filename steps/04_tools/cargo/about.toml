@@ -1,3 +1,2 @@
 description = "Programs installed with cargo install, with cargo-update"
-after = "rustup"     # the new toolchain first
 when_installed = "cargo cargo-install-update"
