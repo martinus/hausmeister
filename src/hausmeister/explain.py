@@ -9,7 +9,7 @@ from pathlib import Path
 
 from hausmeister.steps import PHASES, State, Step
 from hausmeister.system import BUILTIN_STEPS
-from hausmeister.term import BOLD, DIM, GREEN, RED, RESET, YELLOW
+from hausmeister.term import BOLD, DIM, RED, RESET
 
 NEW = "new, not selected yet"
 
@@ -30,17 +30,10 @@ def skip_reason(step: Step, selection: dict[str, bool] | None) -> str:
     return "" if selection[step.id] else "not selected"
 
 
-def reason_colour(reason: str) -> str:
-    """Red: something is wrong. Yellow: your choice, you can change it. Dim: not on this machine."""
-    if reason.startswith("broken"):
-        return RED
-    if reason in (NEW, "not selected", "not preselected"):
-        return YELLOW
-    return DIM
-
-
-def tags(step: Step) -> list[str]:
-    found = [f"after {', '.join(step.after.split())}"] if step.after else []
+def tags(step: Step, running: list[str]) -> list[str]:
+    """after, sudo and own step. after names the steps that do not run: the
+    step still runs, `after` only orders."""
+    found = [f"after {other}" + ("" if other in running else ", which does not run") for other in step.after.split()]
     if step.sudo:
         found.append("sudo")
     if not step.path.is_relative_to(BUILTIN_STEPS):
@@ -74,17 +67,17 @@ def render_steps(steps: list[Step], selection: dict[str, bool] | None, distro_na
             out.append(paint("        no steps", DIM))
         for step in in_phase:
             reason = reasons[step.id]
+            # Quiet: a step that runs is plain with a bold number, the others are dim, broken is red.
             if reason:
                 number, name = paint(" –", DIM), paint(step.id.ljust(id_width), DIM)
-                status = paint(reason, reason_colour(reason))
+                status = paint(reason, RED if reason.startswith("broken") else DIM)
             else:
-                number, name = paint(f"{running.index(step.id) + 1:>2}", GREEN + BOLD), step.id.ljust(id_width)
-                status = paint("runs", GREEN)
+                number, name, status = paint(f"{running.index(step.id) + 1:>2}", BOLD), step.id.ljust(id_width), "runs"
             line = f"   {number}  {name}{status}"
-            if extra := " · ".join(tags(step)):
+            if extra := " · ".join(tags(step, running)):
                 line += " " * max(2, status_width - len(reason or "runs")) + paint(extra, DIM)
             out.append(line)
         out.append("")
     if any(reasons[s.id] in (NEW, "not selected", "not preselected") for s in steps):
-        out.append(" Choose the steps with: hausmeister update --config")
+        out.append(" Choose the steps with: hausmeister config")
     return "\n".join(out).rstrip() + "\n"

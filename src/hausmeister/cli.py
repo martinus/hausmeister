@@ -1,8 +1,8 @@
-"""The command line: argparse and main(), with the commands update, steps
-and log. `hausmeister update` goes through
+"""The command line: argparse and main(), with the commands update, config,
+steps and log. `hausmeister update` goes through
 these phases, in this order:
 
-1. config: read config.toml, `--config` only saves a selection and stops
+1. config: read config.toml
 2. the run lock: if another process runs, show it and stop
 3. self-update: may restart the process with the new code
 4. tmux: may replace the process with tmux, which runs it again
@@ -42,13 +42,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-v", "--version", action="store_true", help="show the version and stop")
     commands = parser.add_subparsers(dest="command")
     update_parser = commands.add_parser("update", help="run all selected steps that apply, then show an overview")
-    update_parser.add_argument("--config", action="store_true", help="choose the steps, save them and stop")
+    update_parser.add_argument("--config", action="store_true", help=argparse.SUPPRESS)  # up to v0.3.0
     update_parser.add_argument(
         "--then",
         choices=THEN_CHOICES,
         help="when the run is done: reboot, power off, or reboot only when a step needs it. "
         "Not when a step failed. A countdown of 30 s lets you cancel it.",
     )
+    commands.add_parser("config", help="choose the steps, save them in config.toml, and stop")
     commands.add_parser("steps", help="show the steps in run order: which run, and why the others don't")
     log_parser = commands.add_parser("log", help="show the overview of an earlier run")
     log_parser.add_argument("run", nargs="?", type=int, default=1, help="1 is the last run (default), 2 the one before")
@@ -67,6 +68,10 @@ def main(argv: list[str] | None = None) -> int:
         return show_log(runs_dir_path(), args.run, args.list)
     if args.command == "steps":
         return steps_command()
+    if args.command == "config" or (args.command == "update" and args.config):
+        if args.command == "update":
+            warn("update --config is now: hausmeister config")
+        return config_command()
     if args.command == "update":
         return update_command(args, argv)
     parser.print_help()
@@ -87,7 +92,8 @@ def select_and_save(path: Path, selection: dict[str, bool] | None, title_prefix:
     """Show the selection UI and save the result. None if cancelled. If it
     cannot be saved, it still holds for this run."""
     distro, steps, _ = discover(steps_dirs())
-    chosen = choose_steps(steps, initial_selection(steps, selection), f"{title_prefix} · {distro.name}", os.isatty(0))
+    title = f"{title_prefix} · {distro.name} · saves to {short_path(path)}"
+    chosen = choose_steps(steps, initial_selection(steps, selection), title, os.isatty(0))
     if chosen is None:
         return None
     # Keep the entries of steps that are not here now, e.g. an own folder you moved away.
@@ -113,19 +119,34 @@ def run_self_update(use_self_update: bool, argv: list[str]) -> SelfUpdate | None
     return self_update(SCRIPT, argv, os.execv)
 
 
-def update_command(args: argparse.Namespace, argv: list[str]) -> int:
+def not_as_root() -> bool:
     if os.geteuid() == 0:
         warn("do not run hausmeister as root. Steps that need root use sudo.")
+        return False
+    return True
+
+
+def config_command() -> int:
+    """hausmeister config: choose the steps and save them in config.toml."""
+    if not not_as_root():
+        return 2
+    path = config_path()
+    config = load_config(path)
+    for message in config.warnings:
+        warn(message)
+    if select_and_save(path, config.selection, "hausmeister · select steps") is None:
+        print(f"Nothing saved, {short_path(path)} is as it was.")
+    return 0
+
+
+def update_command(args: argparse.Namespace, argv: list[str]) -> int:
+    if not not_as_root():
         return 2
 
     path = config_path()
     config = load_config(path)
     for message in config.warnings:
         warn(message)
-    if args.config:
-        if select_and_save(path, config.selection, "hausmeister · select steps") is None:
-            print("Nothing saved.")
-        return 0
 
     interactive = os.isatty(0)
     # One run at a time. The lock is not inherited by exec: the restarted
