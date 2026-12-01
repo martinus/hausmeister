@@ -28,7 +28,7 @@ For each cause, pick the first place that fits:
 1. **A test or a check** that fails when it happens again, e.g. in `tests/test_architecture.py` or `tests/test_builtin_steps.py`. This holds without anyone reading anything.
 2. **A script** in `scripts/` for a sequence that was typed by hand more than once. `scripts/check.sh` runs all checks of CI.
 3. **A hook** in the project settings, .claude/settings.json, for what must happen every time. Ask the user before you add one.
-4. **A line in an agent file**, only for a fact that Claude cannot see in the code: where something goes, why it is the way it is, what is easy to break. CLAUDE.md for what every session needs, steps/README.md for step authors, PLAN.md for design decisions and their reasons.
+4. **A line in an agent file**, only for a fact that Claude cannot see in the code: where something goes, why it is the way it is, what is easy to break. CLAUDE.md for what every session needs, steps/README.md for step authors, docs/design.md for design decisions and their reasons.
 5. **A skill** in `.claude/skills/` for a procedure of several steps that comes back.
 
 Then run `scripts/check.sh` until it passes.

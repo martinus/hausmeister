@@ -133,4 +133,4 @@ export HAUSMEISTER_REASON=/tmp/reason HAUSMEISTER_NOTE=/tmp/note HAUSMEISTER_REB
 
 ## A new built-in step
 
-Besides the folder, add a row to the steps table in the [main README](../README.md), in run order, and to the table in [PLAN.md](../PLAN.md). Then run `python3 -m unittest discover -s tests` and `shellcheck steps/*/condition steps/*/update`.
+Besides the folder, add a row to the steps table in the [main README](../README.md), in run order. Then run `python3 -m unittest discover -s tests` and `shellcheck steps/*/condition steps/*/update`.

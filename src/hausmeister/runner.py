@@ -1,8 +1,8 @@
 """Run the update files of the selected steps, one after the other, each with
 its output on a new pseudo-terminal, and collect a Result for each.
 
-A new variable for update goes into Runner.run_step, with a row in the tables
-of PLAN.md and README.md. A new reason that holds for all steps goes into
+A new variable for update goes into Runner.run_step, with a row in the table
+of steps/README.md. A new reason that holds for all steps goes into
 core_reason().
 """
 

@@ -5,8 +5,8 @@ Python 3.12 without dependencies, in `src/hausmeister/`. Each update step is a f
 
 Read this file first. Then read only what the task needs:
 
-* [PLAN.md](PLAN.md) is the design contract: the step folder contract, the run flow, and the decisions with their
-  reasons. Read the section you change.
+* [docs/design.md](docs/design.md) is how a run works and why: the mechanisms that are easy to break, and the
+  decisions with their reasons. Read the section you change, and add a row to its Decisions when you decide something.
 * [README.md](README.md) is for users. Keep it in sync when behaviour or a table changes.
 
 ## Commands
@@ -62,13 +62,13 @@ Lowest layer first. A module imports only modules above it in this table. The or
 
 | You want to | Change |
 | --- | --- |
-| Update one more tool | Only a new folder `steps/<id>/`, see [steps/README.md](steps/README.md). Add a row to the steps table in README.md, in run order (a test checks it), and to the table in PLAN.md. The core knows nothing about specific tools. |
-| Add a key to about.toml | A field in `About` in `steps.py`. Loading and type checks follow from it. Rows in PLAN.md and steps/README.md (a test checks it). |
-| Give the steps a new variable | `base_env()` in `steps.py` for condition and update, `Runner.run_step()` for update only. Rows in PLAN.md and steps/README.md (a test checks it). |
+| Update one more tool | Only a new folder `steps/<id>/`, see [steps/README.md](steps/README.md). Add a row to the steps table in README.md, in run order (a test checks it). The core knows nothing about specific tools. |
+| Add a key to about.toml | A field in `About` in `steps.py`. Loading and type checks follow from it. A row in steps/README.md (a test checks it). |
+| Give the steps a new variable | `base_env()` in `steps.py` for condition and update, `Runner.run_step()` for update only. A row in steps/README.md (a test checks it). |
 | Add a `[general]` setting | A field in `General` in `config.py`, then use `config.general.<name>` in `cli.py`. The config section of README.md. |
 | Explain a failure for all steps | `core_reason()` in `runner.py` |
 | Add a reason why a step does not run | `skip_reason()` in `explain.py`. `hausmeister steps` and the run both use it. |
-| Show something in the overview | `render_overview()` in `overview.py`. The tests compare the whole text, and `test_docs` the samples in README.md and PLAN.md: copy the new text into them. |
+| Show something in the overview | `render_overview()` in `overview.py`. The tests compare the whole text, and `test_docs` the samples in README.md and docs/design.md: copy the new text into them. |
 | Keep something per run | `RunRecord` in `history.py` |
 | Do something at the end of a run | `power.py`, called from `finish()` in `cli.py` |
 | Add a command or an option | `build_parser()` and a function in `cli.py`. Its logic goes into a module of its own. |

@@ -1,4 +1,4 @@
-"""The samples in README.md and PLAN.md are what the code prints. When the
+"""The samples in README.md and docs/design.md are what the code prints. When the
 output changes, the test shows the new text: put it into the file."""
 
 import datetime
@@ -50,7 +50,7 @@ class DocsTest(unittest.TestCase):
         first = " hausmeister v0.4.0 · Fedora Linux 44 · 04:19 to 04:23"
         self.assertEqual(block(ROOT / "README.md", first), overview(rows, "2026-11-29T04-19-26"))
 
-    def test_plan_overview(self):
+    def test_design_overview(self):
         rows = [
             ("dnf", "ok", 185.4, 412_345_678, {"reboot": True}),
             ("flatpak-user", "ok", 9.2, 1_187_012_345, {}),
@@ -71,9 +71,9 @@ class DocsTest(unittest.TestCase):
             " Not in use: flatpak-system. Not installed: apt, snap, npm.\n\n Reboot needed (dnf).",
         )
         first = " hausmeister v0.4.0 · Fedora Linux 44 · 04:19 to 04:23"
-        self.assertEqual(block(ROOT / "PLAN.md", first), expected)
+        self.assertEqual(block(ROOT / "docs" / "design.md", first), expected)
 
-    def test_plan_selection_list(self):
+    def test_design_selection_list(self):
         builtin = {s.id: s for s in load_steps([BUILTIN_STEPS])}
         states = {"apt": State.NOT_INSTALLED, "flatpak-user": State.NOT_IN_USE}
         steps = []
@@ -93,7 +93,7 @@ class DocsTest(unittest.TestCase):
             marker = ">" if row.index == selection.cursor else " "
             lines.append(f" {row.text}" if row.look == Look.PHASE else f" {marker} {row.text}".rstrip())
         lines += ["", f"   {builtin['dnf'].description}", UI_KEYS]
-        self.assertEqual(block(ROOT / "PLAN.md", title), "\n".join(lines))
+        self.assertEqual(block(ROOT / "docs" / "design.md", title), "\n".join(lines))
 
 
 if __name__ == "__main__":
