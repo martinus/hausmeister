@@ -12,8 +12,8 @@ from unittest import mock
 
 from support import ROOT, write
 
-from hausmeister.cli import main, run_self_update
-from hausmeister.selfupdate import RestartFailed, SelfUpdate, self_update, version
+from hausmeister.cli import main
+from hausmeister.selfupdate import RestartFailed, SelfUpdate, run_self_update, self_update, version
 from hausmeister.system import SCRIPT
 from hausmeister.tmux import start_tmux
 from hausmeister.update import run_update
@@ -244,7 +244,7 @@ class RunSelfUpdateTest(unittest.TestCase):
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("HAUSMEISTER_", "TMUX"))}
         self.enterContext(mock.patch.dict(os.environ, clean, clear=True))
         self.self_update = self.enterContext(
-            mock.patch("hausmeister.cli.self_update", return_value=SelfUpdate("ok", "v1, the newest"))
+            mock.patch("hausmeister.selfupdate.self_update", return_value=SelfUpdate("ok", "v1, the newest"))
         )
 
     def test_after_restart(self):

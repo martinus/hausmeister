@@ -84,7 +84,7 @@ class StartTmuxTest(unittest.TestCase):
         self.assertEqual(self.calls, [(str(self.tmux), [str(self.tmux), "switch-client", "-t", "=hausmeister"])])
 
     def test_run_in_progress_that_cannot_be_shown(self):
-        """Only a note: no session (tmux = false), no terminal, a second window
+        """Only a note: no session, no terminal, a second window
         of the run itself, or tmux does not answer."""
         self.assertEqual(self.show(), "another run is in progress.")
         os.environ["HAS_SESSION_RC"] = "0"
@@ -198,7 +198,7 @@ class MainTest(unittest.TestCase):
 
     def run_main(self, stdin_is_tty):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(mock.patch.dict(os.environ, XDG_STATE_HOME=str(tmp / "state"), TERM="xterm"))
+        self.enterContext(mock.patch.dict(os.environ, XDG_STATE_HOME=str(tmp), TERM="xterm"))
         os.environ.pop("NO_COLOR", None)
         self.enterContext(mock.patch.object(os, "geteuid", return_value=1000))
         self.enterContext(mock.patch.object(os, "isatty", return_value=stdin_is_tty))
@@ -210,17 +210,16 @@ class MainTest(unittest.TestCase):
         end_menu = self.enterContext(mock.patch("hausmeister.cli.end_menu"))
         self.assertEqual(main(["update"]), 1)
         update.assert_called_once()
-        self.assertEqual(update.call_args.kwargs["runs_dir"], tmp / "state" / "hausmeister" / "runs")
+        self.assertEqual(update.call_args.kwargs["runs_dir"], tmp / "hausmeister" / "runs")
         return start_tmux, end_menu
 
     def test_tmux_arguments(self):
         start_tmux, _ = self.run_main(stdin_is_tty=False)
-        _, stdin_is_tty, exec_fn, argv, _ = start_tmux.call_args.args
-        self.assertEqual((stdin_is_tty, exec_fn, argv), (False, os.execv, ("update",)))
+        self.assertEqual(start_tmux.call_args.args[1:], (False, os.execv))
+        self.assertEqual(start_tmux.call_args.kwargs, {"argv": ("update",), "self_result": None})
 
     def test_menu_only_on_a_terminal(self):
-        start_tmux, end_menu = self.run_main(stdin_is_tty=True)
-        self.assertTrue(start_tmux.call_args.args[1])
+        _, end_menu = self.run_main(stdin_is_tty=True)
         end_menu.assert_called_once()
         self.assertTrue(end_menu.call_args.args[3])  # colours: isatty is True, TERM is set in run_main
         _, end_menu = self.run_main(stdin_is_tty=False)

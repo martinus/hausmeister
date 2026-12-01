@@ -26,7 +26,7 @@ from hausmeister.system import is_executable_file
 CHECK_TIMEOUT = 5.0
 ABOUT = "about.toml"  # sorts before condition and update
 CONDITION = "condition"
-TYPE_NAMES = {str: "a string", bool: "true or false"}  # for a key of the wrong type
+TYPE_NAMES = {str: "a string", bool: "true or false", int: "an integer"}  # for a key of the wrong type
 PHASE_FOLDER = re.compile(r"\d\d_([a-z][a-z0-9-]*)")  # 02_system: the phase system
 
 

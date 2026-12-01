@@ -18,8 +18,8 @@ import sys
 from hausmeister.explain import render_steps
 from hausmeister.history import run_lock_path, runs_dir_path, show_log
 from hausmeister.power import THEN_CHOICES, RunEnd, end_menu, power, run_then, systemctl, systemctl_unattended
-from hausmeister.selfupdate import SELF_VAR, UPDATED_VAR, RestartFailed, SelfUpdate, self_update, version
-from hausmeister.system import BUILTIN_STEPS, SCRIPT, try_lock, warn
+from hausmeister.selfupdate import RestartFailed, run_self_update, version
+from hausmeister.system import BUILTIN_STEPS, try_lock, warn
 from hausmeister.term import cbreak, key_within, read_key, use_colours
 from hausmeister.tmux import show_run_in_progress, start_tmux, tmux_window_name
 from hausmeister.update import discover, run_update
@@ -67,14 +67,6 @@ def steps_command() -> int:
     return 0
 
 
-def run_self_update(argv: list[str]) -> SelfUpdate | None:
-    """The self-update, or why it does not run. May restart the process."""
-    if os.environ.get(UPDATED_VAR) == "1":
-        # Restarted after the self-update or by tmux: show what the first process did.
-        return SelfUpdate.decode(os.environ.get(SELF_VAR, ""))
-    return self_update(SCRIPT, argv, os.execv)
-
-
 def refuse_root() -> bool:
     """True, with a warning, when hausmeister runs as root."""
     if os.geteuid() == 0:
@@ -99,7 +91,7 @@ def update_command(args: argparse.Namespace, argv: list[str]) -> int:
         except RestartFailed as e:
             warn(str(e))
             return 1
-        note = start_tmux(os.environ, interactive, os.execv, tuple(argv), self_result)
+        note = start_tmux(os.environ, interactive, os.execv, argv=tuple(argv), self_result=self_result)
         if note:
             warn(note)
         end = run_update(
