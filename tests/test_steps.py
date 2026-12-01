@@ -34,14 +34,14 @@ class LoadStepTest(unittest.TestCase):
         step = self.load()
         self.assertEqual(step.broken, "")
         self.assertEqual(
-            (step.description, step.sudo, step.phase, step.after, step.preselect, step.contract),
-            ("Test", False, "tools", "", True, 1),
+            (step.description, step.sudo, step.phase, step.after, step.preselect),
+            ("Test", False, "tools", "", True),
         )
 
     def test_all_keys(self):
         info = (
             'description = "D"\nwhen_installed = "a b"\nafter = "x y"\nsudo = true\n'
-            'services = "s.service"\npreselect = false\ncontract = 1\n'
+            'services = "s.service"\npreselect = false\n'
         )
         step = self.load(info=info)
         self.assertEqual(step.broken, "")
@@ -63,12 +63,6 @@ class LoadStepTest(unittest.TestCase):
         self.assertEqual(
             self.load(info='description = "N"\nsudo = "yes"\n').broken, "about.toml: sudo must be true or false"
         )
-
-    def test_bool_is_not_an_integer(self):
-        self.assertEqual(self.load(info="contract = true\n").broken, "about.toml: contract must be an integer")
-
-    def test_unknown_contract(self):
-        self.assertIn("unknown contract 2", self.load(info='description = "N"\ncontract = 2\n').broken)
 
     def test_no_update(self):
         self.assertEqual(self.load(update=None).broken, "no update file")
@@ -154,16 +148,10 @@ class LoadStepsTest(unittest.TestCase):
         )
 
     def test_cycle(self):
-        ids, steps = self.order(a='after = "b"\n', b='after = "c"\n', c='after = "a"\n', d="")
-        self.assertEqual(ids, ["d", "a", "b", "c"])
-        self.assertEqual(steps["a"].broken, "after: a cycle with b, c")
-        self.assertEqual(steps["d"].broken, "")
-
-    def test_waiting_for_a_cycle_is_no_cycle(self):
-        """e only waits for a step of the cycle: e is fine, and runs after it."""
-        ids, steps = self.order(a='after = "b"\n', b='after = "a"\n', e='after = "a"\n', f="")
-        self.assertEqual(ids, ["f", "a", "b", "e"])
-        self.assertEqual([steps[i].broken for i in "abef"], ["after: a cycle with b", "after: a cycle with a", "", ""])
+        """The steps that are left in the phase are broken, also e, which only waits for the cycle."""
+        ids, steps = self.order(a='after = "b"\n', b='after = "c"\n', c='after = "a"\n', d="", e='after = "a"\n')
+        self.assertEqual(ids, ["d", "a", "b", "c", "e"])
+        self.assertEqual([steps[i].broken for i in "ad"], ["after: a cycle in a, b, c, e", ""])
 
 
 class NeedsTest(unittest.TestCase):

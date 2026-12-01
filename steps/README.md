@@ -47,7 +47,6 @@ Every key is optional, and so is the file.
 | `sudo` | bool, `false` | `true` if `update` uses `$SUDO`. hausmeister asks for the password only when a selected step that applies has `sudo = true`. |
 | `services` | string | systemd services that download for the step, e.g. `"snapd.service"`. Their downloads count for the step. |
 | `preselect` | bool, `true` | Selected on the first run when it applies. |
-| `contract` | int, `1` | The version of this contract. Leave it out. |
 
 An unknown key gives a warning, so a typo does not stay hidden. A wrong type makes the step "broken".
 
@@ -73,7 +72,7 @@ after = "rustup"
 
 - A step in an earlier phase always runs before, without `after`.
 - `after` on a step of a later phase can't hold: a warning, and it is ignored.
-- Steps that wait for each other in a circle are "broken".
+- A circle of steps that wait for each other makes the steps that are left in its phase "broken". A test finds it.
 
 ## condition
 

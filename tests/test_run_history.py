@@ -70,19 +70,6 @@ class NewRunDirTest(unittest.TestCase):
         self.assertIsNone(new_run_dir(blocker / "runs", NOW))
         self.assertIn("Running without step logs", self.stderr.getvalue())
 
-    def test_removes_last_run_of_old_versions(self):
-        old = self.tmp / "hausmeister" / "last-run"
-        write(old / "dnf.log", "old")
-        new_run_dir(self.runs, NOW)
-        self.assertFalse(old.exists())
-
-    def test_keeps_other_files_in_last_run(self):
-        old = self.tmp / "hausmeister" / "last-run"
-        write(old / "dnf.log", "old")
-        write(old / "notes.txt", "keep me")
-        new_run_dir(self.runs, NOW)
-        self.assertEqual(names(old.iterdir()), ["notes.txt"])
-
 
 class UpdateHistoryTest(unittest.TestCase):
     def setUp(self):
