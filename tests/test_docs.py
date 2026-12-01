@@ -25,9 +25,9 @@ def overview(rows: list[tuple], run: str) -> str:
     """The overview of a run that took 4 minutes, with the end menu."""
     steps = [fake_step(step_id) for step_id, *_ in rows]
     results = [Result(fake_step("self"), "ok", 0, 1.2, note="v0.3.0 → v0.4.0")]
-    for s, (_, status, seconds, received, extra) in zip(steps, rows, strict=True):
+    for s, (_, status, seconds, extra) in zip(steps, rows, strict=True):
         log = Path(LOG.format(run)) if status == "FAILED" else None
-        results.append(Result(s, status, int(status != "ok"), seconds, received=received, log=log, **extra))
+        results.append(Result(s, status, int(status != "ok"), seconds, log=log, **extra))
     started = datetime.datetime(2026, 11, 6, 4, 19)
     info = RunInfo(DISTRO, steps, started, version="v0.4.0")
     text = render_overview(info, results, started + datetime.timedelta(minutes=4), None)
@@ -40,26 +40,25 @@ RUSTUP_FAILS = {"tail": ["error: could not download file from 'https://static.ru
 class DocsTest(unittest.TestCase):
     def test_readme_overview(self):
         rows = [
-            ("dnf", "ok", 185.4, 412_345_678, {"reboot": True}),
-            ("flatpak-user", "ok", 9.2, 1_187_012_345, {}),
-            ("rustup", "FAILED", 6.1, 12_000, RUSTUP_FAILS),
+            ("dnf", "ok", 185.4, {"reboot": True}),
+            ("flatpak-user", "ok", 9.2, {}),
+            ("rustup", "FAILED", 6.1, RUSTUP_FAILS),
         ]
         first = " hausmeister v0.4.0 · Fedora Linux 44 · 04:19 to 04:23"
         self.assertEqual(block(ROOT / "README.md", first), overview(rows, "2026-11-29T04-19-26"))
 
     def test_design_overview(self):
         rows = [
-            ("dnf", "ok", 185.4, 412_345_678, {"reboot": True}),
-            ("flatpak-user", "ok", 9.2, 1_187_012_345, {}),
-            ("fwupd", "ok", 4.1, 123_000, {"note": "Firmware updates available. Run: fwupdmgr update"}),
+            ("dnf", "ok", 185.4, {"reboot": True}),
+            ("flatpak-user", "ok", 9.2, {}),
+            ("fwupd", "ok", 4.1, {"note": "Firmware updates available. Run: fwupdmgr update"}),
             (
                 "rustup",
                 "FAILED",
                 6.1,
-                12_000,
                 RUSTUP_FAILS | {"reason": "A download failed. Check the network and run again."},
             ),
-            ("pipx", "ok", 12.3, 23_412_000, {}),
+            ("pipx", "ok", 12.3, {}),
         ]
         expected = overview(rows, "2026-11-06T04-19-26")
         # The steps that do not apply on this machine.

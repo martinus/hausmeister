@@ -45,7 +45,6 @@ Every key is optional, and so is the file.
 | `when_installed` | string | Programs that must be in `PATH`. `"a b"`: all of them. `"a \| b"`: one of them. If one is missing, the step is "not installed", and `hausmeister steps` says which. |
 | `after` | string | Ids of steps that run before this one, if they run at all. |
 | `sudo` | bool, `false` | `true` if `update` uses `$SUDO`. hausmeister asks for the password only when a step that applies has `sudo = true`. |
-| `services` | string | systemd services that download for the step, e.g. `"snapd.service"`. Their downloads count for the step. |
 
 An unknown key gives a warning, so a typo does not stay hidden. A wrong type makes the step "broken".
 
@@ -103,7 +102,7 @@ It can tell hausmeister more by writing to these files:
 
 | Variable | Value |
 | --- | --- |
-| `SUDO` | Use it for every root command: `$SUDO dnf upgrade -y`. It is `sudo -n`, so it fails at once instead of asking. When hausmeister counts downloads, it is followed by `systemd-run --scope ... --`, so don't put options of sudo after it. |
+| `SUDO` | Use it for every root command: `$SUDO dnf upgrade -y`. It is `sudo -n`, so it fails at once instead of asking. |
 | `HAUSMEISTER_DISTRO` | `fedora`, `fedora-atomic`, `ubuntu`, or the `ID` from `/etc/os-release`. |
 | `HAUSMEISTER_VERSION_ID` | `VERSION_ID` from `/etc/os-release`, e.g. `44` or `24.04`. |
 | `HAUSMEISTER_STEP_DIR` | The step folder, for helper files. |

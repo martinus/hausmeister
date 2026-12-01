@@ -4,14 +4,12 @@ folder and show the overview. cli.py does what comes before (self-update,
 tmux) and after (--then, the menu)."""
 
 import contextlib
-import dataclasses
 import datetime
 import functools
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from hausmeister.distro import KNOWN_DISTROS, OS_RELEASE, OSTREE_BOOTED, Distro, detect_distro
-from hausmeister.downloads import Downloads, start_downloads
 from hausmeister.explain import skip_reason
 from hausmeister.history import RunRecord, new_run_dir
 from hausmeister.overview import RunInfo, Stop, product, render_overview
@@ -40,36 +38,19 @@ def discover(
     return distro, steps, env
 
 
-@dataclasses.dataclass
-class RootAccess:
-    """What root_access() gives the runner."""
-
-    sudo: SudoAnswer
-    downloads: Downloads | None
-    env: dict[str, str]  # with $SUDO for the downloads
-
-
 @contextlib.contextmanager
-def root_access(
-    to_run: list[Step], env: dict[str, str], ask: Callable[[], str] | None, out_fd: int = 1
-) -> Iterator[RootAccess]:
-    """Ask for the sudo password if a step needs it, keep it alive, and count
-    the downloads, which needs root too. Everything stops at the end. ask()
-    reads a key when sudo has no password, see get_sudo()."""
+def root_access(to_run: list[Step], ask: Callable[[], str] | None, out_fd: int = 1) -> Iterator[SudoAnswer]:
+    """Ask for the sudo password if a step needs it, and keep it alive until
+    the end. ask() reads a key when sudo has no password, see get_sudo()."""
     root_steps = [s.id for s in to_run if s.sudo]
     if not root_steps:
-        yield RootAccess(SudoAnswer.HAVE, None, env)  # no step needs it
+        yield SudoAnswer.HAVE  # no step needs it
         return
     if (answer := get_sudo(root_steps, ask, out_fd)) != SudoAnswer.HAVE:
-        yield RootAccess(answer, None, env)
+        yield answer
         return
-    with SudoKeepAlive(), contextlib.ExitStack() as stack:
-        downloads = start_downloads()
-        if downloads:
-            stack.callback(downloads.stop)
-            env = dict(env, SUDO=downloads.sudo())
-            downloads.watch([service for s in to_run for service in s.services.split()])
-        yield RootAccess(SudoAnswer.HAVE, downloads, env)
+    with SudoKeepAlive():
+        yield answer
 
 
 def self_line(self_result: SelfUpdate) -> Result:
@@ -115,21 +96,13 @@ def run_update(
     # press right after the last step must not end hausmeister without it.
     # The sudo prompt comes before: there, Ctrl-C only cancels the prompt.
     ctrl_c = CtrlC()
-    with root_access(to_run, env, ask, out_fd) as root, ctrl_c.counting():
-        if root.sudo == SudoAnswer.QUIT:
+    with root_access(to_run, ask, out_fd) as sudo, ctrl_c.counting():
+        if sudo == SudoAnswer.QUIT:
             results: list[Result] = []
             stopped: Stop | None = Stop.AT_SUDO
         else:
             with no_sleep():
-                runner = Runner(
-                    root.env,
-                    out_fd,
-                    os_release,
-                    record.folder,
-                    root.downloads,
-                    root.sudo == SudoAnswer.HAVE,
-                    ctrl_c=ctrl_c,
-                )
+                runner = Runner(env, out_fd, os_release, record.folder, sudo == SudoAnswer.HAVE, ctrl_c)
                 results, ended_early = runner.run_steps(to_run, before_step)
             stopped = Stop.CTRL_C if ended_early else None
         results = first + results

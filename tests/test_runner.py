@@ -17,7 +17,6 @@ from hausmeister.overview import (
     RunInfo,
     Stop,
     format_duration,
-    format_megabytes,
     render_overview,
     render_table,
 )
@@ -135,18 +134,6 @@ class RunnerTest(unittest.TestCase):
         self.assertNotEqual(ttys[0], "0")
         self.assertEqual(ttys[1], ttys[0])
 
-    def test_step_dies_while_it_is_moved(self):
-        """Ctrl-C during the move stops the waiting sh: no crash, no open fds."""
-        before = len(os.listdir("/proc/self/fd"))
-
-        def move(pid):
-            os.kill(pid, signal.SIGKILL)
-            os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
-
-        exit_code, _ = spawn_update(["true"], dict(os.environ), Path.home(), self.out.fileno(), move=move)
-        self.assertEqual(exit_code, -signal.SIGKILL)
-        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
-
     def test_update_that_cannot_start(self):
         step = Step(id="gone", path=self.tmp / "gone")
         results, _ = self.runner().run_steps([step])
@@ -238,11 +225,9 @@ class OverviewTest(unittest.TestCase):
             step("mine", State.BROKEN, detail="update is not executable"),
         ]
         results = [
-            Result(dnf, "ok", 0, 185.4, reboot=True, received=412_345_678),
-            Result(fwupd, "ok", 0, 4.04, note="Firmware updates available. Run: fwupdmgr update", received=12_400),
-            Result(
-                rustup, "FAILED", 1, 6.2, reason="A download failed.", tail=["error: could not download"], received=None
-            ),
+            Result(dnf, "ok", 0, 185.4, reboot=True),
+            Result(fwupd, "ok", 0, 4.04, note="Firmware updates available. Run: fwupdmgr update"),
+            Result(rustup, "FAILED", 1, 6.2, reason="A download failed.", tail=["error: could not download"]),
         ]
         started = datetime.datetime(2026, 11, 6, 4, 19, 0)
         text = render_overview(
@@ -254,12 +239,12 @@ class OverviewTest(unittest.TestCase):
                 [
                     " hausmeister · Fedora Linux 44 · 04:19 to 04:23",
                     "",
-                    "                                                                                time   download",
-                    " ok        dnf                                                                3m 05s   412.3 MB",
-                    " ok        fwupd           Firmware updates available. Run: fwupdmgr update       4s     0.0 MB",
+                    "                                                                                time",
+                    " ok        dnf                                                                3m 05s",
+                    " ok        fwupd           Firmware updates available. Run: fwupdmgr update       4s",
                     " FAILED    rustup                                                                 6s",
-                    " " + "─" * 94,
-                    " total                                                                        3m 15s   412.3 MB",
+                    " " + "─" * 83,
+                    " total                                                                        3m 15s",
                     "",
                     " Not in use: flatpak-system. Not installed: apt, snap. Broken: mine (update is not executable).",
                     "",
@@ -285,29 +270,22 @@ class OverviewTest(unittest.TestCase):
     def test_signal(self):
         self.assertEqual(describe_exit(-15), "killed by signal 15")
 
-    def test_without_network_counters(self):
+    def test_without_note(self):
         step = Step(id="dnf", path=Path("/x"), state=State.INSTALLED)
         lines = render_table([Result(step, "ok", 0, 9.4)], lambda text, colour: text)
-        self.assertEqual(lines[1], " ok        dnf                  9s")  # no note: an empty text column
-        self.assertNotIn("download", lines[0])
+        self.assertEqual(lines[1], " ok        dnf                  9s")  # an empty text column
 
     def test_not_run(self):
         step = Step(id="dnf", path=Path("/x"), state=State.INSTALLED)
         ran = Step(id="uv", path=Path("/x"), state=State.INSTALLED)
-        results = [Result(step, "FAILED", 0, 0.0, ran=False), Result(ran, "ok", 0, 2, received=5_000_000)]
+        results = [Result(step, "FAILED", 0, 0.0, ran=False), Result(ran, "ok", 0, 2)]
         lines = render_table(results, lambda text, colour: text)
-        self.assertRegex(lines[1], r" FAILED +dnf +– +–$")
+        self.assertRegex(lines[1], r" FAILED +dnf +–$")
 
     def test_format_duration(self):
         self.assertEqual(
             [format_duration(s) for s in (0.04, 0.6, 9.94, 12.9, 59.6, 60, 185.4, 3725)],
             ["0s", "1s", "10s", "13s", "1m 00s", "1m 00s", "3m 05s", "1h 02m"],
-        )
-
-    def test_format_megabytes(self):
-        self.assertEqual(
-            [format_megabytes(n) for n in (None, 0, 12_400, 49_999, 412_345_678, 1_234_567_890)],
-            ["", "0.0 MB", "0.0 MB", "0.0 MB", "412.3 MB", "1234.6 MB"],
         )
 
 

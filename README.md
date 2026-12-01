@@ -10,13 +10,13 @@
 ```text
  hausmeister v0.4.0 · Fedora Linux 44 · 04:19 to 04:23
 
-                                               time    download
+                                               time
  ok        self            v0.3.0 → v0.4.0       1s
- ok        dnf                               3m 05s    412.3 MB
- ok        flatpak-user                          9s   1187.0 MB
- FAILED    rustup                                6s      0.0 MB
- ──────────────────────────────────────────────────────────────
- total                                       3m 21s   1599.3 MB
+ ok        dnf                               3m 05s
+ ok        flatpak-user                          9s
+ FAILED    rustup                                6s
+ ──────────────────────────────────────────────────
+ total                                       3m 21s
 
  Reboot needed (dnf).
 
@@ -30,7 +30,7 @@
 - **Safe.** It never upgrades to a new distribution release, and a failed step does not stop the others.
 - **One password.** sudo asks once, and the password is kept alive for the whole run.
 - **In tmux.** Detach with `Ctrl-b d`. `hausmeister update` takes you back to the run.
-- **Clear overview.** Time and download per step, and why a step failed. The downloads of other programs don't count.
+- **Clear overview.** The time of each step, and why a step failed.
 - **Unattended.** `--then reboot-if-needed` reboots when it's done. No sleep while it runs.
 - **Self-updating.** It updates itself to the newest release before each run.
 
@@ -155,17 +155,6 @@ self_update = true   # false: stay at the version you checked out
 <summary><b>Logs.</b> The last 10 runs, also after a crash.</summary>
 
 Each run has a folder in `~/.local/state/hausmeister/runs/` with `<step>.log` and `overview.txt`. `runs/last` points to the newest one. The overview is also written before each step, so after a crash `hausmeister log` shows how far the run came. A reboot or power off is noted in it.
-
-</details>
-
-<details>
-<summary><b>Downloads.</b> Counted per step with systemd, so other programs don't count.</summary>
-
-Each step runs in a scope of its own systemd slice with `IPAccounting=yes`. A video or a Steam download at the same time doesn't count. The numbers include TLS and packet headers, and MB is 1,000,000 bytes.
-
-- It needs root, so the column only shows up when a step uses sudo.
-- `rpm-ostree` and `snap` download in a daemon. Their traffic counts through `services` in `about.toml`.
-- Downloads inside `distrobox` containers don't count.
 
 </details>
 

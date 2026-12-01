@@ -61,19 +61,6 @@ def format_duration(seconds: float) -> str:
     return f"{hours}h {minutes:02d}m"
 
 
-def total_received(results: list[Result]) -> int | None:
-    """The sum of the downloads as the rows show them, rounded to 0.1 MB.
-    None if no step was counted."""
-    known = [r.received for r in results if r.received is not None]
-    return sum(round(n, -5) for n in known) if known else None
-
-
-def format_megabytes(count: int | None) -> str:
-    """Always MB with one decimal, so that the points line up: "0.1 MB",
-    "412.3 MB", "1234.5 MB". "" for None."""
-    return "" if count is None else f"{count / 1e6:.1f} MB"
-
-
 def important_lines(lines: list[str], count: int = TAIL_LINES) -> list[str]:
     """The lines with error, failed or E: first, else the last lines."""
     important = [line for line in lines if IMPORTANT_LINE.search(line)]
@@ -136,28 +123,22 @@ def render_overview(
 
 
 def render_table(results: list[Result], paint: Paint) -> list[str]:
-    """One line per step with its time and download, right aligned, and a
-    total. Without a counted download, there is no download column."""
+    """One line per step with its time, right aligned, and a total."""
     id_width = max(14, *(len(r.step.id) for r in results)) + 2
     text_width = max(len(r.note) for r in results) + 3
     times = [format_duration(r.duration) if r.ran else "–" for r in results]
     total_time = format_duration(sum(round(r.duration) for r in results))  # the sum of the rows
-    downloads = [format_megabytes(r.received) if r.ran else "–" for r in results]
-    total_download = format_megabytes(total_received(results))
-    known = bool(total_download)
     time_width = max(len("time"), len(total_time), *map(len, times))
-    download_width = max(len("download"), len(total_download), *map(len, downloads)) if known else 0
 
-    def row(status: str, step_id: str, text: str, time_text: str, download: str) -> str:
-        line = f" {status}{step_id:<{id_width}}{text:<{text_width}}{time_text:>{time_width}}"
-        return (line + (f"   {download:>{download_width}}" if known else "")).rstrip()
+    def row(status: str, step_id: str, text: str, time_text: str) -> str:
+        return f" {status}{step_id:<{id_width}}{text:<{text_width}}{time_text:>{time_width}}".rstrip()
 
-    lines = [paint(row(" " * 10, "", "", "time", "download"), DIM)]
-    for r, time_text, download in zip(results, times, downloads, strict=True):
+    lines = [paint(row(" " * 10, "", "", "time"), DIM)]
+    for r, time_text in zip(results, times, strict=True):
         colour = {Status.OK: GREEN, Status.SKIPPED: ""}.get(r.status, RED)
         status = paint(f"{r.status:<10}", colour) if colour else f"{r.status:<10}"
-        lines.append(row(status, r.step.id, r.note, time_text, download))
-    total = row(f"{'total':<10}", "", "", total_time, total_download)  # as wide as the table
+        lines.append(row(status, r.step.id, r.note, time_text))
+    total = row(f"{'total':<10}", "", "", total_time)  # as wide as the table
     lines.append(paint(" " + "─" * (len(total) - 1), DIM))
     lines.append(paint(total, BOLD))
     return lines
@@ -166,8 +147,6 @@ def render_table(results: list[Result], paint: Paint) -> list[str]:
 def summary_line(results: list[Result], started: datetime.datetime, ended: datetime.datetime, note: str) -> str:
     """One line for hausmeister log --list."""
     parts = [f"{started:%Y-%m-%d %H:%M}", format_duration((ended - started).total_seconds())]
-    if (received := total_received(results)) is not None:
-        parts.append(f"{format_megabytes(received)} downloaded")
     failed = [r.step.id for r in results if r.failed]
     counts = f"{len(results) - len(failed)} ok"
     parts.append(counts + (f", {len(failed)} failed: {', '.join(failed)}" if failed else ""))

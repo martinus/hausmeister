@@ -57,7 +57,6 @@ class About:
     when_installed: str = ""  # programs in PATH. "a b": all of them, "a | b": one of them
     after: str = ""  # ids of steps that run before this one, if they run at all
     sudo: bool = False
-    services: str = ""  # systemd services that download for the step, e.g. "rpm-ostreed.service"
 
 
 ABOUT_KEYS: dict[str, type] = {field.name: field.type for field in dataclasses.fields(About)}  # type: ignore[misc]

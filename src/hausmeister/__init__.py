@@ -17,7 +17,6 @@ LAYERS = (
     "selfupdate",  # git fetch and checkout of the newest v* tag
     "tmux",  # start or attach the tmux session
     "sudo",  # sudo -v once, keep it alive
-    "downloads",  # count the downloads with systemd IP accounting
     "runner",  # run the update files on a pty, one after the other
     "overview",  # the table and the notes at the end of a run
     "history",  # the run folders: logs, overview.txt, summary.txt

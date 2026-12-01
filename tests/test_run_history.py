@@ -140,19 +140,17 @@ class UpdateHistoryTest(unittest.TestCase):
 
 
 class SummaryLineTest(unittest.TestCase):
-    def result(self, step_id, status, reboot=False, received=None):
-        return Result(Step(id=step_id, path=Path("/x")), status, 0, 1.0, reboot=reboot, received=received)
+    def result(self, step_id, status, reboot=False):
+        return Result(Step(id=step_id, path=Path("/x")), status, 0, 1.0, reboot=reboot)
 
     def test_line(self):
         results = [
-            self.result("dnf", "ok", reboot=True, received=412_000_000),
-            self.result("rustup", "FAILED", received=3_000_000),
+            self.result("dnf", "ok", reboot=True),
+            self.result("rustup", "FAILED"),
             self.result("x", "skipped"),
         ]
         line = summary_line(results, NOW, NOW + datetime.timedelta(minutes=4, seconds=12), "")
-        self.assertEqual(
-            line, "2026-11-29 04:19 · 4m 12s · 415.0 MB downloaded · 2 ok, 1 failed: rustup · reboot needed"
-        )
+        self.assertEqual(line, "2026-11-29 04:19 · 4m 12s · 2 ok, 1 failed: rustup · reboot needed")
 
     def test_all_ok_and_note(self):
         line = summary_line([self.result("dnf", "ok")], NOW, NOW, "not finished")
