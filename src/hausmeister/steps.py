@@ -153,7 +153,7 @@ def load_steps(dirs: list[Path]) -> list[Step]:
     steps: dict[str, Step] = {}
     for d in dirs:
         try:
-            entries = sorted(d.iterdir())
+            entries = sorted(d.absolute().iterdir())  # condition and update run in the home folder
         except OSError:
             continue
         for entry in entries:

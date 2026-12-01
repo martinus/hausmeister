@@ -54,6 +54,7 @@ ln -s ~/.local/share/hausmeister/hausmeister.py ~/.local/bin/hausmeister
 hausmeister update                          # update everything you selected
 hausmeister update --config                 # choose the steps, then stop
 hausmeister update --then reboot-if-needed  # reboot when done, if a step needs it
+hausmeister steps                           # what would run, in which order, and why not
 hausmeister log                             # the overview of the last run (log 2: the one before)
 hausmeister log --list                      # one line per kept run
 ```
