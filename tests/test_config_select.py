@@ -24,12 +24,12 @@ from hausmeister.cli import main
 from hausmeister.config import CannotRewrite, read_selection, render_select, rewrite_select, save_selection
 from hausmeister.distro import Distro
 from hausmeister.history import run_lock_path
-from hausmeister.selection import Selection, curses_select, text_select
+from hausmeister.selection import Look, Selection, curses_select, text_select
 from hausmeister.steps import State, Step, load_steps
-from hausmeister.system import try_lock
+from hausmeister.system import BUILTIN_STEPS, try_lock
 from hausmeister.update import run_update, steps_to_run
 
-CONFIG = """# hausmeister config. "hausmeister config" rewrites only the [select] table.
+CONFIG = """# hausmeister config. "hausmeister steps --select" rewrites only the [select] table.
 
 [general]
 tmux = true   # keep this comment
@@ -48,7 +48,7 @@ key = "value"
 
 
 def step(step_id, state=State.INSTALLED, preselect=True):
-    return Step(id=step_id, path=Path("/x") / step_id, state=state, preselect=preselect)
+    return Step(id=step_id, path=BUILTIN_STEPS / step_id, state=state, preselect=preselect)
 
 
 class ReadSelectionTest(unittest.TestCase):
@@ -171,21 +171,41 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(s.selected, {"dnf", "rustup"})
         self.assertEqual(s.result(), {"dnf": True, "apt": False, "rustup": True, "mine": False})
 
-    def test_lines(self):
-        self.steps[3].detail = "no about.toml"
-        lines = Selection(self.steps, {"dnf"}).lines()
-        self.assertTrue(lines[0].startswith("[x] dnf "))
-        self.assertTrue(lines[1].startswith("[ ] apt "))
-        self.assertTrue(lines[1].endswith("not installed"))
-        self.assertTrue(lines[3].endswith("broken: no about.toml"))
-
-    def test_description_in_the_line(self):
+    def test_rows_by_phase_like_steps(self):
         self.steps[0].description = "System packages"
-        self.steps[3].description = "Not shown: the reason of a broken step is what matters"
+        self.steps[0].phase = "system"
+        self.steps[2].after = "dnf"
         self.steps[3].detail = "update is not executable"
-        lines = Selection(self.steps, set()).lines()
-        self.assertEqual(lines[0], "[ ] dnf             installed      System packages")
-        self.assertEqual(lines[3], "[ ] mine            broken: update is not executable")
+        rows = Selection(self.steps, {"dnf"}).rows()
+        self.assertEqual(
+            [(row.text, row.look, row.index) for row in rows],
+            [
+                ("prepare", Look.PHASE, None),
+                ("    no steps", Look.OFF, None),
+                ("", Look.OFF, None),
+                ("system", Look.PHASE, None),
+                ("[x] dnf             System packages", Look.STEP, 0),
+                ("", Look.OFF, None),
+                ("tools", Look.PHASE, None),
+                ("[ ] apt             not installed,", Look.OFF, 1),
+                ("[ ] rustup                                            after dnf", Look.STEP, 2),
+                ("[ ] mine            broken: update is not executable", Look.BROKEN, 3),
+                ("", Look.OFF, None),
+                ("cleanup", Look.PHASE, None),
+                ("    no steps", Look.OFF, None),
+            ],
+        )
+
+    def test_after_follows_the_checkboxes(self):
+        self.steps[2].after = "dnf"
+        s = Selection(self.steps, {"rustup"})
+
+        def rustup():
+            return next(row.text for row in s.rows() if row.index == 2)
+
+        self.assertTrue(rustup().endswith("after dnf, which does not run"))
+        s.toggle(0)
+        self.assertTrue(rustup().endswith("after dnf"))
 
     def test_no_steps(self):
         s = Selection([], set())
@@ -215,7 +235,8 @@ class TextSelectTest(unittest.TestCase):
         self.assertEqual(s.selected, {"apt", "rustup"})
         self.assertIn("Not a step number: 9", out)
         self.assertIn("Not a step number: x", out)
-        self.assertIn("   1 [x] dnf", out)
+        self.assertIn("    1  [x] dnf", out)
+        self.assertIn(" tools\n", out)
 
     def test_all_none(self):
         saved, s, _ = self.run_text(["n", "a", ""])
@@ -244,9 +265,9 @@ class StepsToRunTest(unittest.TestCase):
     def test_selected_steps_and_new_steps(self):
         to_run, notes = steps_to_run(self.steps, {"dnf": True, "off": True, "cargo": False, "apt": True})
         self.assertEqual([s.id for s in to_run], ["dnf", "off"])
-        self.assertEqual(notes, ["1 new step: uv. Run hausmeister config."])
+        self.assertEqual(notes, ["1 new step: uv. Run hausmeister steps --select."])
         _, notes = steps_to_run(self.steps, {"dnf": True})
-        self.assertEqual(notes, ["3 new steps: off, cargo, uv. Run hausmeister config."])
+        self.assertEqual(notes, ["3 new steps: off, cargo, uv. Run hausmeister steps --select."])
 
     def test_update_runs_only_the_selection(self):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as out:
@@ -260,7 +281,7 @@ class StepsToRunTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn(" ok        ok ", text)
         self.assertNotIn("· fail ·", text)
-        self.assertIn(" 1 new step: note. Run hausmeister config.", text)
+        self.assertIn(" 1 new step: note. Run hausmeister steps --select.", text)
 
 
 class MainConfigTest(unittest.TestCase):
@@ -291,7 +312,7 @@ class MainConfigTest(unittest.TestCase):
 
     def test_config_saves_and_stops(self):
         write(self.path, "[general]\ntmux = false\n\n[select]\ndnf = true\nmoved-away = true\n")
-        self.assertEqual(self.main(["config"], tty=True), 0)
+        self.assertEqual(self.main(["steps", "--select"], tty=True), 0)
         self.assertEqual(self.choose.call_args.args[1], {"dnf", "moved-away"})
         self.assertIn(" · saves to ", self.choose.call_args.args[2])  # the title names the file
         self.assertEqual(
@@ -302,19 +323,19 @@ class MainConfigTest(unittest.TestCase):
 
     def test_config_cancelled(self):
         self.choose.return_value = None
-        self.assertEqual(self.main(["config"], tty=True), 0)
+        self.assertEqual(self.main(["steps", "--select"], tty=True), 0)
         self.assertFalse(self.path.exists())
         self.assertRegex(self.stdout.getvalue(), r"Nothing saved, .*config\.toml is as it was\.")
 
     def test_old_update_config_still_works(self):
         self.assertEqual(self.main(["update", "--config"], tty=True), 0)
         self.assertIn("Saved the selection in ", self.stdout.getvalue())
-        self.assertIn("update --config is now: hausmeister config", sys.stderr.getvalue())
+        self.assertIn("update --config is now: hausmeister steps --select", sys.stderr.getvalue())
         self.update.assert_not_called()
 
     def test_config_refuses_root(self):
         with mock.patch.object(os, "geteuid", return_value=0):
-            self.assertEqual(self.main(["config"], tty=True), 2)
+            self.assertEqual(self.main(["steps", "--select"], tty=True), 2)
         self.choose.assert_not_called()
 
     def test_first_run_selects_the_defaults(self):
@@ -328,7 +349,7 @@ class MainConfigTest(unittest.TestCase):
         self.main(["update"], tty=True)
         self.assertEqual(self.update.call_args.kwargs["selection"], {"dnf": False, "apt": True})
         self.assertEqual(self.path.read_text(), "[general\ntmux = false\n")
-        self.assertIn("Fix it, then run hausmeister config", sys.stderr.getvalue())
+        self.assertIn("Fix it, then run hausmeister steps --select", sys.stderr.getvalue())
 
     def test_another_run_holds_the_lock(self):
         write(self.path, "[select]\ndnf = true\n")

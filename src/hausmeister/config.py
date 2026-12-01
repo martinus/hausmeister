@@ -1,7 +1,7 @@
 """config.toml: the [general] settings and the [select] table. Everything
 that reads or writes the config file goes here.
 
-A new setting is a new field in General. `hausmeister config` rewrites only the
+A new setting is a new field in General. `hausmeister steps --select` rewrites only the
 text of [select], all other bytes of the file stay.
 """
 
@@ -144,7 +144,7 @@ def save_selection(path: Path, selection: dict[str, bool]) -> None:
     except FileNotFoundError:
         text, mode = "", 0o644
     except UnicodeDecodeError as e:
-        raise CannotRewrite(f"{path} has an error: {e}. Fix it, then run hausmeister config") from None
+        raise CannotRewrite(f"{path} has an error: {e}. Fix it, then run hausmeister steps --select") from None
     new = rewrite_select(text, selection)
     try:
         if tomllib.loads(new).get("select") == selection:
@@ -155,7 +155,7 @@ def save_selection(path: Path, selection: dict[str, bool]) -> None:
     try:
         tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
-        raise CannotRewrite(f"{path} has an error: {e}. Fix it, then run hausmeister config") from None
+        raise CannotRewrite(f"{path} has an error: {e}. Fix it, then run hausmeister steps --select") from None
     raise CannotRewrite(
         f"{path} has the selection in a form that hausmeister cannot rewrite. "
         "Make it a [select] table, one step per line"

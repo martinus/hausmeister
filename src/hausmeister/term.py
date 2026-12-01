@@ -9,7 +9,7 @@ import time
 import tty
 from collections.abc import Iterator, Mapping
 
-GREEN, RED, BOLD, DIM, RESET = "\x1b[32m", "\x1b[31m", "\x1b[1m", "\x1b[2m", "\x1b[0m"
+GREEN, RED, YELLOW, BOLD, DIM, RESET = "\x1b[32m", "\x1b[31m", "\x1b[33m", "\x1b[1m", "\x1b[2m", "\x1b[0m"
 KEY_CAP, KEY_CAP_END = "\x1b[1;7m", "\x1b[0m"  # reverse video: a key looks like a key cap
 
 

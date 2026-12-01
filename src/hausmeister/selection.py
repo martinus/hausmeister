@@ -1,21 +1,39 @@
-"""The selection UI: a checkbox list in curses, and a numbered text list when
-curses cannot start. The logic is in Selection, without curses, so that the
-tests can use it. A new key goes into Selection first, then into the curses
-loop and the text fallback."""
+"""The selection UI of `hausmeister steps --select`: the steps by phase, in run order,
+like `hausmeister steps`, with a checkbox each. A list in curses, and a
+numbered text list when curses cannot start. The logic is in Selection,
+without curses, so that the tests can use it. A new key goes into Selection
+first, then into the curses loop and the text fallback."""
 
 import curses
+import dataclasses
+import enum
 import os
 import sys
 from collections.abc import Callable
 from typing import TextIO
 
-from hausmeister.steps import State, Step
+from hausmeister.explain import phase_of, skip_reason, tags
+from hausmeister.steps import PHASES, State, Step
 
 UI_KEYS = " ↑↓/jk move · space toggle · a all · n none · enter save · q cancel"
 
 
-def state_text(step: Step) -> str:
-    return f"broken: {step.detail}" if step.state == State.BROKEN else str(step.state or "")
+class Look(enum.Enum):
+    """How a row looks. The curses UI turns it into an attribute."""
+
+    PHASE = "phase"  # bold
+    STEP = "step"  # plain: the step applies here
+    OFF = "off"  # dim: not installed or not in use here
+    BROKEN = "broken"  # red
+
+
+@dataclasses.dataclass
+class Row:
+    """One line of the list: a phase, or a step with its index in Selection.steps."""
+
+    text: str
+    look: Look
+    index: int | None = None
 
 
 def initial_selection(steps: list[Step], selection: dict[str, bool] | None) -> set[str]:
@@ -27,7 +45,7 @@ def initial_selection(steps: list[Step], selection: dict[str, bool] | None) -> s
 
 
 class Selection:
-    """Cursor and selection of the UI, without curses."""
+    """Cursor and selection of the UI, without curses. steps are in run order."""
 
     def __init__(self, steps: list[Step], selected: set[str]):
         self.steps = steps
@@ -53,18 +71,34 @@ class Selection:
     def select_none(self) -> None:
         self.selected.clear()
 
-    def lines(self) -> list[str]:
-        id_width = max([14] + [len(s.id) for s in self.steps]) + 2
-        state_width = max(len(state) for state in State) + 2
-        lines = []
-        for s in self.steps:
-            box = "x" if s.id in self.selected else " "
-            about = "" if s.state == State.BROKEN else s.description  # the reason is longer than the column
-            lines.append(f"[{box}] {s.id:<{id_width}}{state_text(s):<{state_width}}{about}".rstrip())
-        return lines
-
     def result(self) -> dict[str, bool]:
         return {s.id: s.id in self.selected for s in self.steps}
+
+    def rows(self) -> list[Row]:
+        """The phases with their steps, like hausmeister steps. A step that
+        applies shows its description, the others why they do not apply."""
+        running = [s.id for s in self.steps if s.state == State.INSTALLED and s.id in self.selected]
+        id_width = max([14, *(len(s.id) for s in self.steps)]) + 2
+        texts = {s.id: s.description if s.state == State.INSTALLED else skip_reason(s, None) for s in self.steps}
+        text_width = min(48, max([0, *(len(t) for t in texts.values())])) + 2
+        rows: list[Row] = []
+        for phase in PHASES:
+            if rows:
+                rows.append(Row("", Look.OFF))  # an empty line between the phases, as in hausmeister steps
+            rows.append(Row(phase, Look.PHASE))
+            in_phase = [i for i, s in enumerate(self.steps) if phase_of(s) == phase]
+            if not in_phase:
+                rows.append(Row("    no steps", Look.OFF))
+            for i in in_phase:
+                s = self.steps[i]
+                box = "x" if s.id in self.selected else " "
+                text, extra = texts[s.id], " · ".join(tags(s, running))
+                line = f"[{box}] {s.id:<{id_width}}{text}" + (
+                    " " * max(2, text_width - len(text)) + extra if extra else ""
+                )
+                look = {State.INSTALLED: Look.STEP, State.BROKEN: Look.BROKEN}.get(s.state or State.BROKEN, Look.OFF)
+                rows.append(Row(line.rstrip(), look, i))
+        return rows
 
 
 def curses_select(selection: Selection, title: str) -> bool:
@@ -74,26 +108,37 @@ def curses_select(selection: Selection, title: str) -> bool:
     def ui(screen: curses.window) -> bool:
         try:
             curses.curs_set(0)
+            curses.use_default_colors()  # the background of the terminal, not grey or black
+            curses.init_pair(1, curses.COLOR_RED, -1)
         except curses.error:
             pass
+        looks = {
+            Look.PHASE: curses.A_BOLD,
+            Look.STEP: curses.A_NORMAL,
+            Look.OFF: curses.A_DIM,
+            Look.BROKEN: curses.color_pair(1) if curses.has_colors() else curses.A_NORMAL,
+        }
         offset = 0
         while True:
             height, width = screen.getmaxyx()
+            rows = selection.rows()
+            at = next((n for n, row in enumerate(rows) if row.index == selection.cursor), 0)
             visible = max(1, height - 5)
-            offset = min(max(offset, selection.cursor - visible + 1), selection.cursor)
+            if at < offset:
+                offset = max(0, at - 1)  # one more line, so that the heading of the phase shows
+            elif at >= offset + visible:
+                offset = at - visible + 1
             screen.erase()
-            rows = [(0, f" {title}", curses.A_BOLD)]
-            for i, line in enumerate(selection.lines()[offset : offset + visible]):
-                index = offset + i
-                step = selection.steps[index]
-                attr = curses.A_NORMAL if step.state == State.INSTALLED else curses.A_DIM
-                if index == selection.cursor:
-                    attr |= curses.A_BOLD
-                rows.append((2 + i, f" {'>' if index == selection.cursor else ' '} {line}", attr))
+            lines = [(0, f" {title}", curses.A_BOLD)]
+            for i, row in enumerate(rows[offset : offset + visible]):
+                marker = ">" if row.index is not None and row.index == selection.cursor else " "
+                prefix = f" {marker} " if row.look != Look.PHASE else " "
+                attr = looks[row.look] | (curses.A_BOLD if marker == ">" else 0)
+                lines.append((2 + i, prefix + row.text, attr))
             current = selection.current
-            rows.append((height - 2, f"   {current.description if current else ''}", curses.A_NORMAL))
-            rows.append((height - 1, UI_KEYS, curses.A_DIM))
-            for y, text, attr in rows:
+            lines.append((height - 2, f"   {current.description if current else ''}", curses.A_NORMAL))
+            lines.append((height - 1, UI_KEYS, curses.A_DIM))
+            for y, text, attr in lines:
                 if 0 <= y < height:
                     try:
                         screen.addnstr(y, 0, text, max(1, width - 1), attr)
@@ -125,9 +170,15 @@ def text_select(selection: Selection, title: str, read_line: Callable[[], str], 
     """The numbered list, when curses cannot start or stdin is no terminal."""
     while True:
         print(f" {title}\n", file=out)
-        for i, line in enumerate(selection.lines(), 1):
-            print(f" {i:>3} {line}", file=out)
-        print(" Numbers to toggle (e.g. 1 3), a all, n none, empty line saves, q cancels.", file=out)
+        for row in selection.rows():
+            if row.look == Look.PHASE:
+                print(f" {row.text}", file=out)
+            elif row.text:
+                number = "" if row.index is None else row.index + 1
+                print(f"  {number:>3}  {row.text.strip()}", file=out)
+            else:
+                print(file=out)
+        print("\n Numbers to toggle (e.g. 1 3), a all, n none, empty line saves, q cancels.", file=out)
         try:
             answer = read_line().strip()
         except (EOFError, KeyboardInterrupt):
