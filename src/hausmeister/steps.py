@@ -66,10 +66,15 @@ class About:
 ABOUT_KEYS: dict[str, type] = {field.name: field.type for field in dataclasses.fields(About)}  # type: ignore[misc]
 # Keys of v0.3.0 and before. They still work, with a warning.
 RENAMED_KEYS = {"needs": "when_installed", "default": "preselect"}
-GONE_KEYS = {
-    "name": "name is not used any more: the folder name is the name of the step",
-    "order": "order is not used any more: use phase and after",
-}
+GONE_KEYS = {"name": "name is not used any more: the folder name is the name of the step"}
+
+
+def phase_from_order(order: object) -> str:
+    """The phase for the order of a step of v0.3.0: the system package
+    managers had 10, a step before them runs in prepare, one at the end in cleanup."""
+    if type(order) is not int:
+        return "tools"
+    return "prepare" if order < 10 else "system" if order == 10 else "cleanup" if order > 90 else "tools"
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -117,6 +122,10 @@ def load_step(path: Path) -> Step:
         step.condition_name = OLD_CONDITION
         step.warnings.append(f"rename {OLD_CONDITION} to {CONDITION}, the old name will stop working")
 
+    if "order" in about:
+        about = dict(about)
+        about.setdefault("phase", phase_from_order(about.pop("order")))
+        step.warnings.append(f"{name}: order is not used any more, this step runs in phase {about['phase']}")
     for key, value in about.items():
         if key in GONE_KEYS:
             step.warnings.append(f"{name}: {GONE_KEYS[key]}")
@@ -182,13 +191,32 @@ def run_order(steps: list[Step]) -> list[Step]:
     ordered: list[Step] = []
     for phase in range(len(PHASES)):
         waiting = {s.id for s in steps if phase_of[s.id] == phase}
-        while ready := sorted(i for i in waiting if not before[i] & waiting):
-            waiting.remove(ready[0])  # one at a time, so that ties go in id order
-            ordered.append(by_id[ready[0]])
-        for step_id in sorted(waiting):  # what is left waits for itself: a cycle
-            by_id[step_id].broken = f"after: a cycle with {', '.join(sorted(waiting - {step_id}))}"
-            ordered.append(by_id[step_id])
+        while waiting:
+            if ready := sorted(i for i in waiting if not before[i] & waiting):
+                waiting.remove(ready[0])  # one at a time, so that ties go in id order
+                ordered.append(by_id[ready[0]])
+                continue
+            # Nothing is ready: some steps wait for each other in a circle. Only
+            # they are broken. A step that waits for one of them runs after all.
+            reach = {i: reachable(i, before, waiting) for i in waiting}
+            on_circle = sorted(i for i in waiting if i in reach[i])
+            for step_id in on_circle:
+                circle = [j for j in on_circle if j != step_id and j in reach[step_id] and step_id in reach[j]]
+                by_id[step_id].broken = by_id[step_id].broken or f"after: a cycle with {', '.join(circle)}"
+                ordered.append(by_id[step_id])
+            waiting -= set(on_circle)
     return ordered
+
+
+def reachable(start: str, before: dict[str, set[str]], within: set[str]) -> set[str]:
+    """The steps that start waits for, also through other steps."""
+    found: set[str] = set()
+    todo = list(before[start] & within)
+    while todo:
+        if (step_id := todo.pop()) not in found:
+            found.add(step_id)
+            todo += before[step_id] & within
+    return found
 
 
 def parse_needs(needs: str) -> list[list[str]]:

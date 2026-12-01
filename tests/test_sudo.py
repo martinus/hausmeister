@@ -29,6 +29,8 @@ class GetSudoTest(unittest.TestCase):
         self.assertIs(self.get([True], []), True)
         self.assertIs(self.get([False, True], ["r"]), True)
         self.assertIs(self.get([False], ["c"]), False)
+        self.assertIs(self.get([False], ["C"]), False)  # Caps Lock
+        self.assertIs(self.get([False, True], ["R"]), True)
         self.assertIs(self.get([False], ["\x1b[A", "q"]), None)  # an arrow key is no answer
 
     def test_without_terminal_goes_on(self):

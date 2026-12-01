@@ -49,7 +49,7 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | `config.py` | config.toml: `General` (the `[general]` settings), `[select]`, the rewrite of `[select]` | `test_config_select`, `test_tmux_menu` |
 | `selfupdate.py` | git fetch and checkout of the newest `v*` tag, restart with `exec` | `test_self_update` |
 | `tmux.py` | Start or attach the tmux session, window name, run in progress | `test_tmux_menu`, `test_self_update` |
-| `sudo.py` | `sudo -v` once, keep the cache alive | `test_sudo` |
+| `sudo.py` | `sudo -v` once, the question when sudo gets no password (`get_sudo`), keep the cache alive | `test_sudo` |
 | `downloads.py` | Count the downloads per step with systemd IP accounting | `test_downloads` |
 | `runner.py` | `Runner`: run each update on its own pty, Ctrl-C, reasons, `Result` | `test_runner`, `test_overview_logs` |
 | `overview.py` | `RunInfo`, the overview text and the summary line. Pure text. | `test_runner`, `test_overview_logs` |

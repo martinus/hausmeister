@@ -27,7 +27,7 @@ def cache_sudo(command: list[str] | None = None) -> bool:
 
 
 NO_PASSWORD_MENU = " [r] try again · [c] continue without them · [q] quit"
-QUIT_KEYS = ("q", "Q", "", "\x03", "\x04", "\x1b")  # "" is Ctrl-C or the end of the input
+QUIT_KEYS = ("q", "", "\x03", "\x04", "\x1b")  # "" is Ctrl-C or the end of the input
 
 
 def get_sudo(root_steps: list[str], ask: Callable[[], str] | None, out_fd: int = 1) -> bool | None:
@@ -41,7 +41,7 @@ def get_sudo(root_steps: list[str], ask: Callable[[], str] | None, out_fd: int =
         write_all(
             out_fd, f"\n sudo has no password. These steps need it: {', '.join(root_steps)}.\n{NO_PASSWORD_MENU}\n"
         )
-        while (key := ask()) not in ("r", "c", *QUIT_KEYS):
+        while (key := ask().lower()) not in ("r", "c", *QUIT_KEYS):  # also with Caps Lock
             pass
         if key == "c":
             return False
