@@ -66,6 +66,7 @@ needs = "flatpak"
 | `description` | string | One line, shown in the selection UI under the cursor. |
 | `needs` | string | Programs that must be in `PATH`. A space means "all of them": `"cargo cargo-install-update"`. A `\|` means "one of them": `"hx \| helix"`. If one is missing, the step is "not installed". |
 | `sudo` | boolean, default `false` | The step uses `$SUDO`. hausmeister asks for the password only if a selected step that applies has `sudo = true`. |
+| `services` | string | systemd services that download for the step, separated by spaces: `"rpm-ostreed.service"`. Their traffic counts for the step, see [Show the overview](#6-show-the-overview). |
 | `order` | integer, default `50` | Run order. Lower runs first. Ties run in id order. |
 | `default` | boolean, default `true` | If `true`, the first-run selection selects the step when it applies. |
 | `contract` | integer, default `1` | Version of this contract. The core skips a step with an unknown version and says so. |
@@ -94,7 +95,7 @@ The core shows a warning for an unknown key, so that a typo does not stay hidden
 
 | Variable | Value |
 | --- | --- |
-| `SUDO` | `sudo -n`. Use it for all root commands: `$SUDO dnf upgrade -y`. |
+| `SUDO` | `sudo -n`. Use it for all root commands, without options of sudo: `$SUDO dnf upgrade -y`. When hausmeister counts the downloads, it is followed by `systemd-run --scope ... --`, so that an option of sudo fails. |
 | `HAUSMEISTER_DISTRO` | `fedora`, `fedora-atomic`, `ubuntu`, or the `ID` from `/etc/os-release`. |
 | `HAUSMEISTER_VERSION_ID` | `VERSION_ID` from `/etc/os-release`. |
 | `HAUSMEISTER_REASON` | Path of the reason file. Only for `update`. |
@@ -221,7 +222,7 @@ This part comes before the sudo part, so that hausmeister asks for the password 
 1. If no step that applies has `sudo = true`, skip this part.
 2. Run `sudo -v` one time. This shows the password prompt. If it fails, all steps with `sudo = true` fail with the reason "No sudo password". The other steps still run.
 3. Start a daemon thread. It runs `sudo -n -v` every 60 seconds to keep the cache alive. A `threading.Event` stops it at the end.
-4. The steps run root commands with `$SUDO`, which is `sudo -n`.
+4. The steps run root commands with `$SUDO`, which is `sudo -n`, or `sudo -n systemd-run --scope ...` to count the downloads.
 
 This part runs inside tmux. On Fedora and Ubuntu, sudo stores the cache per terminal (`timestamp_type=tty`), and a tmux pane is a new terminal. A password typed before the tmux start does not apply in the pane. For the same reason, a step must keep the controlling terminal of hausmeister: in its own terminal, `sudo -n` fails with "a password is required".
 
@@ -241,14 +242,17 @@ This part runs inside tmux. On Fedora and Ubuntu, sudo stores the cache per term
 The overview shows one line per step that ran, then one short line for the steps that did not apply, then a block for each failure with its reason, and at the end a menu.
 
 ```text
- hausmeister v0.4.0 · Fedora Linux 44 · 04:19 to 04:23 · 4 min 12 s
+ hausmeister v0.4.0 · Fedora Linux 44 · 04:19 to 04:23
 
- ok      self            v0.3.0 → v0.4.0                                    1.2 s
- ok      dnf             System packages (dnf)                              3 min 05 s
- ok      flatpak-user    Flatpak apps (user)                                9 s
- ok      fwupd           Firmware updates available. Run: fwupdmgr update   4 s
- FAILED  rustup          Rust toolchains                                    6 s
- ok      pipx            pipx apps                                          12 s
+                                                                                time    download
+ ok        self            v0.3.0 → v0.4.0                                        1s
+ ok        dnf             System packages (dnf)                              3m 05s    412.3 MB
+ ok        flatpak-user    Flatpak apps (user)                                    9s   1187.0 MB
+ ok        fwupd           Firmware updates available. Run: fwupdmgr update       4s      0.1 MB
+ FAILED    rustup          Rust toolchains                                        6s      0.0 MB
+ ok        pipx            pipx apps                                             12s     23.4 MB
+ ───────────────────────────────────────────────────────────────────────────────────────────────
+ total                                                                        3m 37s   1622.8 MB
 
  Not in use: flatpak-system. Not installed: apt, snap, npm.
 
@@ -262,7 +266,22 @@ The overview shows one line per step that ran, then one short line for the steps
  [r] reboot · [p] power off · [q] quit
 ```
 
-A step line shows the note of the step if there is one, else the step name.
+A step line shows the note of the step if there is one, else the step name. Then its time in whole seconds and its download, both right aligned, so that the long and the big steps stand out. The last line is the sum of both columns, as they are shown. The time in the header, from 04:19 to 04:23, also has the checks and the sudo prompt.
+
+The download is always in MB (1 000 000 bytes) with one decimal, so that the points line up. It comes from the IP accounting of systemd (`IPAccounting=yes`), which counts per cgroup with BPF. Only the traffic of the steps counts, not a video stream or a Steam download at the same time:
+
+1. After `sudo -v`, hausmeister starts a `cat` that only waits, in its own session so that `Ctrl-C` does not reach it, and calls `StartTransientUnit` with `sudo -n busctl`: a scope `hausmeister_<pid>_0.scope` with the PID of `cat`, in a new slice `hausmeister_<pid>.slice` with `IPAccounting=yes` and `StopWhenUnneeded=yes`. The `cat` keeps the slice and its counter alive between the steps. At the end, hausmeister closes the input of `cat`, also when it crashes: `cat` ends, and the slice stops. The name has no `-`, because a `-` would make a parent slice `hausmeister.slice`.
+2. Each step starts as `sh -c 'read -r _ <&"$1"; shift; exec "$@"' sh <fd> update`: it waits for a line on a pipe. In the meantime, hausmeister moves it into a new scope `hausmeister_<pid>_<n>.scope` of the slice, again with `StartTransientUnit`, and waits until `/proc/<pid>/cgroup` shows the scope. Then it writes the line, and `exec` runs `update` with the same PID and terminal. If a move fails, the later steps run without the wait and without a count. hausmeister itself stays where it is: in a system scope, it would have no session, and polkit would ask for a password for the reboot from the menu.
+3. `sudo` runs `pam_systemd`, which moves a root command into a new session of root, `user-0.slice/session-cN.scope`, out of the slice. So `$SUDO` becomes `sudo -n systemd-run --scope --quiet --collect --slice=hausmeister_<pid>.slice --`: the root command runs in a new scope of the slice. `systemd-run --scope` executes the command itself, so the terminal, the exit code and `Ctrl-C` stay the same.
+4. Before and after each step, `systemctl show --property=Id,InvocationID,IPIngressBytes` reads the counter of the slice. Reading needs no root.
+5. A step that downloads in a daemon names it in `services`, e.g. `rpm-ostreed.service` and `snapd.service`. hausmeister turns on its accounting with `sudo -n systemctl set-property --runtime <service> IPAccounting=yes`, until the next reboot, and adds the counter of the service to the step. A service with a new `InvocationID`, e.g. after its idle exit during the step, counts from 0.
+
+Why not something simpler:
+
+- The counters of the network interfaces in `/sys/class/net` count all traffic of the machine.
+- The IP accounting of the user manager (`systemd-run --user -p IPAccounting=yes`) has no data: attaching BPF to a cgroup needs root.
+- Root is needed at the start and for each step, and hausmeister has it only when a step needs sudo. It also needs cgroup v2. Without them, the overview has no download column, and `$SUDO` stays `sudo -n`. The self-update runs before the sudo prompt, so its line has no download.
+- Rootless podman still works from a step in the slice: it starts its containers through the user manager. The traffic inside the containers of `distrobox` does not count.
 
 The reason comes from the first of these sources that gives one:
 
@@ -299,7 +318,7 @@ Each run gets its own folder, `~/.local/state/hausmeister/runs/<date>T<time>/`, 
 
 - `<step>.log`: the output of each step that ran.
 - `overview.txt`: the overview, without colours and without the menu.
-- `summary.txt`: one line for `hausmeister log --list`, for example `2026-11-06 04:19 · 4 min 12 s · 5 ok, 1 failed: rustup · reboot needed`.
+- `summary.txt`: one line for `hausmeister log --list`, for example `2026-11-06 04:19 · 4m 12s · 1622.8 MB downloaded · 5 ok, 1 failed: rustup · reboot needed`.
 
 hausmeister writes `overview.txt` and `summary.txt` at the start of the run and before each step too, with a note like "Not finished: dnf started at 04:19:31 and has not ended." When the machine crashes or hangs during a run, the overview shows how far it came. At the end of the run, the full overview replaces it.
 

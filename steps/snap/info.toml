@@ -2,4 +2,5 @@ name = "Snap packages"
 description = "Runs snap refresh"
 needs = "snap"
 sudo = true
+services = "snapd.service"   # snap downloads in its daemon
 order = 20

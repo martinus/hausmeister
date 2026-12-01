@@ -3,13 +3,16 @@
 `hausmeister update` updates the system packages and your tools with one command. It works like [topgrade](https://github.com/topgrade-rs/topgrade), but the core is a single Python file without dependencies, and each update step is a small folder with a script that you can read in a minute.
 
 ```text
- hausmeister v0.4.0 · Fedora Linux 44 · 04:19 to 04:23 · 4 min 12 s
+ hausmeister v0.4.0 · Fedora Linux 44 · 04:19 to 04:23
 
- ok        self            v0.3.0 → v0.4.0                                    1.2 s
- ok        dnf             System packages (dnf)                              3 min 05 s
- ok        flatpak-user    Flatpak apps (user)                                9 s
- ok        fwupd           Firmware updates available. Run: fwupdmgr update   4.0 s
- FAILED    rustup          Rust toolchains                                    6.2 s
+                                                                                time    download
+ ok        self            v0.3.0 → v0.4.0                                        1s
+ ok        dnf             System packages (dnf)                              3m 05s    412.3 MB
+ ok        flatpak-user    Flatpak apps (user)                                    9s   1187.0 MB
+ ok        fwupd           Firmware updates available. Run: fwupdmgr update       4s      0.1 MB
+ FAILED    rustup          Rust toolchains                                        6s      0.0 MB
+ ───────────────────────────────────────────────────────────────────────────────────────────────
+ total                                                                        3m 25s   1599.4 MB
 
  Not in use: flatpak-system. Not installed: apt, snap, npm.
 
@@ -30,6 +33,7 @@ What it does:
 * Runs inside tmux. Detach with `Ctrl-b d`, run `hausmeister update` again to see it. The tmux status line shows the progress, e.g. `2/7 dnf`.
 * Can reboot or power off when it is done, e.g. `hausmeister update --then reboot-if-needed`. While it runs, the machine does not go to sleep when idle.
 * A failed step does not stop the others. The overview at the end shows what failed, why, and where the log is.
+* The overview shows how long each step took and how much it downloaded. Only the downloads of the steps count, not a video or a game download at the same time. See [Downloads](#downloads).
 * Keeps the overview and the logs of the last 10 runs. After a reboot, `hausmeister log` shows what happened.
 * Updates itself to the newest release before each run.
 
@@ -122,13 +126,14 @@ description = "Copies the dotfiles to the NAS"
 needs = "rsync"     # programs that must be installed. "a b" means both, "a | b" one of them
 sudo = false        # true if update uses $SUDO
 order = 95          # lower runs first
+services = ""       # systemd services that download for the step, e.g. "snapd.service"
 ```
 
 A folder with the same id as a built-in step replaces the built-in folder as a whole. `update` runs in your home folder and gets these variables:
 
 | Variable | Value |
 | --- | --- |
-| `SUDO` | `sudo -n`. Use it for root commands: `$SUDO dnf upgrade -y` |
+| `SUDO` | `sudo -n`, followed by `systemd-run --scope ... --` when hausmeister counts the downloads. Use it for root commands, without options of sudo: `$SUDO dnf upgrade -y` |
 | `HAUSMEISTER_DISTRO` | `fedora`, `fedora-atomic`, `ubuntu`, or the `ID` from `/etc/os-release` |
 | `HAUSMEISTER_VERSION_ID` | `VERSION_ID` from `/etc/os-release` |
 | `HAUSMEISTER_REASON` | A file. Write one line into it to explain a failure. |
@@ -166,6 +171,14 @@ rustup = true
 Each run has its own folder in `~/.local/state/hausmeister/runs/`, e.g. `runs/2026-11-29T04-19-26/`, with the output of each step in `<step>.log` and the overview in `overview.txt`. `runs/last` points to the newest run. hausmeister keeps the last 10 runs.
 
 hausmeister also writes the overview before each step. If the machine crashes during a run, `hausmeister log` shows which steps were done and which step was running. A reboot or power off, from the menu or from `--then`, is noted in the overview.
+
+## Downloads
+
+hausmeister counts the downloads of each step with the IP accounting of systemd. Each step starts in a scope of its own slice, `hausmeister_<pid>.slice`, and `$SUDO` starts each root command in a scope of the same slice. The slice counts only the traffic of these processes: a video stream or a Steam download at the same time does not count. The number has the TLS and the packet headers, so it is a few percent more than the size of the files. MB is 1 000 000 bytes.
+
+* It needs root to start the scope, so it works only when a step needs sudo, e.g. `dnf` or `apt`. Without one, the overview has no download column.
+* `rpm-ostree` and `snap` download in a daemon. hausmeister turns on the IP accounting of `rpm-ostreed.service` and `snapd.service` until the next reboot, and adds their traffic to the step. Your own step does the same with `services = "..."` in its `info.toml`.
+* The downloads inside the containers of `distrobox` do not count, because podman runs them in its own cgroups.
 
 ## Updates and going back
 

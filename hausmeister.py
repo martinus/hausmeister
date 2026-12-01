@@ -90,6 +90,7 @@ INFO_KEYS = {
     "description": str,
     "needs": str,
     "sudo": bool,
+    "services": str,
     "order": int,
     "default": bool,
     "contract": int,
@@ -110,6 +111,7 @@ class Step:
     description: str = ""
     needs: str = ""
     sudo: bool = False
+    services: str = ""  # systemd services that download for the step, e.g. "rpm-ostreed.service"
     order: int = 50
     default: bool = True
     contract: int = 1
@@ -634,6 +636,150 @@ def evaluate(steps: list[Step], env: dict[str, str], timeout: float = CHECK_TIME
         step.state = INSTALLED if applies else NOT_IN_USE
 
 
+SYSTEMD_MANAGER = ("org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager")
+SYSTEMD_JOB_WAIT = 5.0
+CGROUP_ROOT = Path("/sys/fs/cgroup")
+
+
+class Downloads:
+    """Counts the bytes that the steps download, with the IP accounting of
+    systemd. Other programs, e.g. a video stream or Steam, do not count.
+
+    Each step starts in its own scope in a slice with IPAccounting=yes, and
+    $SUDO starts each root command in a scope of the same slice, because sudo
+    would else move it into a new session of root. hausmeister itself stays in
+    its session: outside of it, polkit asks for a password to reboot. A step
+    that downloads in a daemon, like rpm-ostree, names the daemon in
+    `services`. It needs root: the IP accounting of the user manager has no data.
+    """
+
+    def __init__(self, unit: str, run=subprocess.run, wait: float = SYSTEMD_JOB_WAIT, proc: Path = Path("/proc")):
+        self.unit = unit
+        self.slice = f"{unit}.slice"
+        self.run = run
+        self.wait = wait
+        self.proc = proc
+        self.services: set[str] = set()
+        self.scopes = 0
+        self.anchor: subprocess.Popen | None = None
+        self.ok = True  # False after a move failed: then the steps run without a count
+
+    def start(self, cgroup_root: Path = CGROUP_ROOT) -> bool:
+        """Start the slice. False if that does not work, e.g. without systemd,
+        without cgroup v2 or without sudo."""
+        if not (cgroup_root / "cgroup.controllers").exists():
+            return False
+        if not (shutil.which("busctl") and shutil.which("systemd-run")):
+            return False
+        # A process that only waits keeps the slice alive between the steps.
+        # It ends with hausmeister: then cat reads the end of its input. In its
+        # own session, Ctrl-C does not reach it.
+        try:
+            self.anchor = subprocess.Popen(
+                ["cat"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except OSError:
+            return False
+        # The slice stops when its last scope is gone, at the end of the run.
+        slice_unit = ["1", self.slice, "3", "IPAccounting", "b", "true", "StopWhenUnneeded", "b", "true"]
+        slice_unit += ["CollectMode", "s", "inactive-or-failed"]
+        if not self.move(self.anchor.pid, slice_unit):
+            self.stop()
+            return False
+        return True
+
+    def move(self, pid: int, aux: list[str] | None = None) -> bool:
+        """Move the process pid into a new scope of the slice. If that does
+        not work, self.ok becomes False."""
+        scope = f"{self.unit}_{self.scopes}.scope"
+        self.scopes += 1
+        command = ["sudo", "-n", "busctl", "call", *SYSTEMD_MANAGER, "StartTransientUnit", "ssa(sv)a(sa(sv))"]
+        command += [scope, "fail", "3", "PIDs", "au", "1", str(pid), "Slice", "s", self.slice]
+        command += ["CollectMode", "s", "inactive-or-failed", *(aux or ["0"])]
+        self.ok = self.ok and self.call(command) and self.moved(pid, scope)
+        return self.ok
+
+    def moved(self, pid: int, scope: str) -> bool:
+        """busctl returns when the job is queued. The move comes when it runs."""
+        deadline = time.monotonic() + self.wait
+        while time.monotonic() < deadline:
+            try:
+                lines = (self.proc / str(pid) / "cgroup").read_text().splitlines()
+            except OSError:
+                return False
+            if any(line.startswith("0::") and line.endswith(f"/{scope}") for line in lines):
+                return True
+            time.sleep(0.02)
+        return False
+
+    def stop(self) -> None:
+        if self.anchor:
+            self.anchor.stdin.close()
+            self.anchor.wait()
+            self.anchor = None
+
+    def _run(self, command: list[str]) -> subprocess.CompletedProcess | None:
+        try:
+            return self.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+
+    def call(self, command: list[str]) -> bool:
+        proc = self._run(command)
+        return proc is not None and proc.returncode == 0
+
+    def sudo(self) -> str:
+        """The value of $SUDO. The -- makes an option of sudo, e.g. $SUDO -u
+        postgres, fail instead of being an option of systemd-run."""
+        return f"sudo -n systemd-run --scope --quiet --collect --slice={self.slice} --"
+
+    def watch(self, services: list[str]) -> None:
+        """Turn on the IP accounting of the services, until the next reboot."""
+        for service in services:
+            if service not in self.services and self.call(
+                ["sudo", "-n", "systemctl", "set-property", "--runtime", service, "IPAccounting=yes"]
+            ):
+                self.services.add(service)
+
+    def counters(self, services: list[str]) -> dict[str, tuple[str, int]]:
+        """The run and the bytes received so far by the slice and the services."""
+        return self.read([self.slice, *(s for s in services if s in self.services)])
+
+    def read(self, units: list[str]) -> dict[str, tuple[str, int]]:
+        proc = self._run(["systemctl", "show", "--property=Id,InvocationID,IPIngressBytes", "--", *units])
+        return parse_ingress(proc.stdout) if proc else {}
+
+    def received_since(self, before: dict[str, tuple[str, int]]) -> int | None:
+        """The bytes received since counters() gave before."""
+        if not self.ok or self.slice not in before:
+            return None
+        after = self.read(list(before))
+        if after.get(self.slice, ("", 0))[0] != before[self.slice][0]:
+            return None  # the slice stopped, its counter is gone
+        total = 0
+        for unit, (invocation, value) in after.items():
+            old_invocation, old_value = before.get(unit, ("", 0))
+            # A service that started again, e.g. after its idle exit, counts from 0.
+            total += max(0, value - old_value) if invocation == old_invocation else value
+        return total
+
+
+def parse_ingress(text: str) -> dict[str, tuple[str, int]]:
+    """The output of systemctl show --property=Id,InvocationID,IPIngressBytes:
+    one block per unit. "[no data]" is a unit that is not running: 0 bytes."""
+    counters = {}
+    for block in text.split("\n\n"):
+        fields = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        if "Id" in fields and "IPIngressBytes" in fields:
+            value = fields["IPIngressBytes"]
+            counters[fields["Id"]] = (fields.get("InvocationID", ""), int(value) if value.isdigit() else 0)
+    return counters
+
+
 @dataclasses.dataclass
 class Result:
     step: Step
@@ -646,6 +792,7 @@ class Result:
     tail: list[str] = dataclasses.field(default_factory=list)
     ran: bool = True
     log: Path | None = None
+    received: int | None = None  # bytes from the network while the step ran
 
     @property
     def failed(self) -> bool:
@@ -668,8 +815,14 @@ def copy_window_size(src_fd: int, dst_fd: int) -> None:
         pass
 
 
+# Waits for a line on the pipe with the file descriptor $1, then runs the step.
+# In the meantime, hausmeister moves the process into its scope. If exec
+# fails, sh says why and exits with 127 or 126, like the step would.
+HOLD = 'read -r _ <&"$1"; shift; exec "$@"'
+
+
 def spawn_update(
-    argv: list[str], env: dict[str, str], cwd: Path, out_fd: int, log=None
+    argv: list[str], env: dict[str, str], cwd: Path, out_fd: int, log=None, move=None
 ) -> tuple[int, bytes, list[float]]:
     """Run argv with stdout and stderr on a new pseudo-terminal, and copy its
     output to out_fd and to the binary file log. Returns the exit code, the end of the output and the times
@@ -679,12 +832,20 @@ def spawn_update(
     the password per terminal (timestamp_type=tty), so `sudo -n` in the step
     finds the password from `sudo -v` in the same terminal. Ctrl-C reaches the
     step directly, because it is in the foreground process group.
+
+    With move, the step waits until move(pid) is done, e.g. Downloads.move.
     """
     master, slave = pty.openpty()
     copy_window_size(out_fd, slave)
+    hold = os.pipe() if move else None
+    if hold:
+        argv = ["sh", "-c", HOLD, "sh", str(hold[0]), *argv]
     try:
-        proc = subprocess.Popen(argv, stdout=slave, stderr=slave, env=env, cwd=cwd)
+        proc = subprocess.Popen(argv, stdout=slave, stderr=slave, env=env, cwd=cwd, pass_fds=(hold[0],) if hold else ())
     except OSError as e:
+        if hold:
+            os.close(hold[0])
+            os.close(hold[1])
         os.close(master)
         os.close(slave)
         message = f"hausmeister: cannot run {argv[0]}: {e.strerror}\n".encode()
@@ -696,6 +857,15 @@ def spawn_update(
 
     tail = b""
     interrupts: list[float] = []
+    if hold:
+        os.close(hold[0])
+        try:
+            move(proc.pid)  # if it fails, the step runs anyway
+        except KeyboardInterrupt:
+            interrupts.append(time.monotonic())
+        finally:
+            os.write(hold[1], b"\n")
+            os.close(hold[1])
     try:
         while True:
             try:
@@ -787,6 +957,7 @@ def run_step(
     out_fd: int,
     log_dir: Path | None = None,
     position: str = "",
+    downloads: Downloads | None = None,
 ) -> tuple[Result, bool]:
     """Run one update. position is e.g. "2/7" for the header. Returns the result
     and True if the user wants to stop the run."""
@@ -810,8 +981,13 @@ def run_step(
             except OSError:
                 log_path = None
         start = time.monotonic()
+        if downloads and not downloads.ok:
+            downloads = None  # a move failed before: do not wait for it again
+        counters = downloads.counters(step.services.split()) if downloads else {}
         try:
-            exit_code, output, interrupts = spawn_update([str(step.update)], step_env, Path.home(), out_fd, log)
+            exit_code, output, interrupts = spawn_update(
+                [str(step.update)], step_env, Path.home(), out_fd, log, downloads.move if downloads else None
+            )
         finally:
             if log:
                 log.close()
@@ -825,6 +1001,7 @@ def run_step(
             reboot=(files / "reboot").exists(),
             tail=last_lines(output),
             log=log_path,
+            received=downloads.received_since(counters) if downloads else None,
         )
     cancelled = bool(interrupts) and exit_code != 0
     if cancelled:
@@ -874,6 +1051,7 @@ def run_steps(
     have_sudo: bool = True,
     log_dir: Path | None = None,
     before_step=None,
+    downloads: Downloads | None = None,
 ) -> tuple[list[Result], bool]:
     """Run the steps in sequence. A failure does not stop the run, two Ctrl-C
     within 2 seconds do. Without have_sudo, the steps with sudo = true fail
@@ -890,7 +1068,7 @@ def run_steps(
             before_step(step, position, results)
         # Read it before each step, so that only the step that changed it fails.
         version_id = read_os_release(os_release).get("VERSION_ID", "")
-        result, stop = run_step(step, env, version_id, os_release, out_fd, log_dir, position)
+        result, stop = run_step(step, env, version_id, os_release, out_fd, log_dir, position, downloads)
         results.append(result)
         if stop:
             return results, True
@@ -903,15 +1081,32 @@ def run_steps(
 
 
 def format_duration(seconds: float) -> str:
-    if seconds < 10:
-        return f"{seconds:.1f} s"
-    if seconds < 60:
-        return f"{int(seconds)} s"
-    minutes, secs = divmod(int(seconds), 60)
-    return f"{minutes} min {secs:02d} s"
+    """Whole seconds: "9s", "3m 05s", "1h 02m". Right aligned in a column, the
+    long steps stand out."""
+    total = round(seconds)
+    if total < 60:
+        return f"{total}s"
+    minutes, secs = divmod(total, 60)
+    if minutes < 60:
+        return f"{minutes}m {secs:02d}s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes:02d}m"
 
 
-GREEN, RED, RESET = "\x1b[32m", "\x1b[31m", "\x1b[0m"
+def total_received(results: list[Result]) -> int | None:
+    """The sum of the downloads as the rows show them, rounded to 0.1 MB.
+    None if no step was counted."""
+    known = [r.received for r in results if r.received is not None]
+    return sum(round(n, -5) for n in known) if known else None
+
+
+def format_megabytes(count: int | None) -> str:
+    """Always MB with one decimal, so that the points line up: "0.1 MB",
+    "412.3 MB", "1234.5 MB". "" for None."""
+    return "" if count is None else f"{count / 1e6:.1f} MB"
+
+
+GREEN, RED, BOLD, DIM, RESET = "\x1b[32m", "\x1b[31m", "\x1b[1m", "\x1b[2m", "\x1b[0m"
 
 
 def use_colours(fd: int, env: dict[str, str]) -> bool:
@@ -940,21 +1135,14 @@ def render_overview(
     def paint(text: str, colour: str) -> str:
         return f"{colour}{text}{RESET}" if colours else text
 
-    total = (ended - started).total_seconds()
     out = [
         f" {' '.join(filter(None, ['hausmeister', running_version]))} · {distro.name} · "
-        f"{started:%H:%M} to {ended:%H:%M} · {format_duration(total)}",
+        f"{started:%H:%M} to {ended:%H:%M}",
         "",
     ]
 
     if results:
-        id_width = max(14, *(len(r.step.id) for r in results)) + 2
-        text_width = max(len(r.note or r.step.title) for r in results) + 3
-        for r in results:
-            text = r.note or r.step.title
-            colour = {"ok": GREEN, "skipped": ""}.get(r.status, RED)
-            status = paint(f"{r.status:<10}", colour) if colour else f"{r.status:<10}"
-            out.append(f" {status}{r.step.id:<{id_width}}{text:<{text_width}}{format_duration(r.duration)}")
+        out += render_table(results, paint)
     else:
         out.append(" No step applies on this machine.")
     if stopped:
@@ -989,6 +1177,34 @@ def render_overview(
             out.append(f"   Full log: {short_path(r.log)}")
         out.append("")
     return "\n".join(out)
+
+
+def render_table(results: list[Result], paint) -> list[str]:
+    """One line per step with its time and download, right aligned, and a
+    total. Without a counted download, there is no download column."""
+    id_width = max(14, *(len(r.step.id) for r in results)) + 2
+    text_width = max(len(r.note or r.step.title) for r in results) + 3
+    times = [format_duration(r.duration) if r.ran else "–" for r in results]
+    total_time = format_duration(sum(round(r.duration) for r in results))  # the sum of the rows
+    downloads = [format_megabytes(r.received) if r.ran else "–" for r in results]
+    total_download = format_megabytes(total_received(results))
+    known = bool(total_download)
+    time_width = max(len("time"), len(total_time), *map(len, times))
+    download_width = max(len("download"), len(total_download), *map(len, downloads)) if known else 0
+
+    def row(status: str, step_id: str, text: str, time_text: str, download: str) -> str:
+        line = f" {status}{step_id:<{id_width}}{text:<{text_width}}{time_text:>{time_width}}"
+        return (line + (f"   {download:>{download_width}}" if known else "")).rstrip()
+
+    lines = [paint(row(" " * 10, "", "", "time", "download"), DIM)]
+    for r, time_text, download in zip(results, times, downloads, strict=True):
+        colour = {"ok": GREEN, "skipped": ""}.get(r.status, RED)
+        status = paint(f"{r.status:<10}", colour) if colour else f"{r.status:<10}"
+        lines.append(row(status, r.step.id, r.note or r.step.title, time_text, download))
+    total = row(f"{'total':<10}", "", "", total_time, total_download)  # as wide as the table
+    lines.append(paint(" " + "─" * (len(total) - 1), DIM))
+    lines.append(paint(total, BOLD))
+    return lines
 
 
 MENU = " [r] reboot · [p] power off · [q] quit"
@@ -1371,6 +1587,8 @@ def remove_last_run(folder: Path) -> None:
 def summary_line(results: list[Result], started: datetime.datetime, ended: datetime.datetime, note: str) -> str:
     """One line for hausmeister log --list."""
     parts = [f"{started:%Y-%m-%d %H:%M}", format_duration((ended - started).total_seconds())]
+    if (received := total_received(results)) is not None:
+        parts.append(f"{format_megabytes(received)} downloaded")
     failed = [r.step.id for r in results if r.failed]
     counts = f"{len(results) - len(failed)} ok"
     parts.append(counts + (f", {len(failed)} failed: {', '.join(failed)}" if failed else ""))
@@ -1444,6 +1662,12 @@ def steps_to_run(steps: list[Step], selection: dict[str, bool] | None) -> tuple[
     return [s for s in applies if selection.get(s.id) is True], notes
 
 
+def start_downloads() -> Downloads | None:
+    """Count the downloads of the steps. Tests replace it."""
+    downloads = Downloads(f"hausmeister_{os.getpid()}")
+    return downloads if downloads.start() else None
+
+
 def update(
     steps_dirs: list[Path],
     os_release: Path = OS_RELEASE,
@@ -1494,17 +1718,24 @@ def update(
     save(first, False, started, "Not finished: no step has started.", "not finished")
     keep_alive = None
     have_sudo = True
+    downloads = None
     if any(s.sudo for s in to_run):
         have_sudo = cache_sudo()
         if have_sudo:
             keep_alive = SudoKeepAlive()
             keep_alive.start()
+            downloads = start_downloads()
+            if downloads:
+                env = dict(env, SUDO=downloads.sudo())
+                downloads.watch([service for s in to_run for service in s.services.split()])
     try:
         with no_sleep():
-            results, stopped = run_steps(to_run, env, os_release, out_fd, have_sudo, run_dir, before_step)
+            results, stopped = run_steps(to_run, env, os_release, out_fd, have_sudo, run_dir, before_step, downloads)
     finally:
         if keep_alive:
             keep_alive.stop()
+        if downloads:
+            downloads.stop()
     results = first + results
     now = datetime.datetime.now()
     save(results, stopped, now)
