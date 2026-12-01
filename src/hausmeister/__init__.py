@@ -13,7 +13,6 @@ LAYERS = (
     "distro",  # /etc/os-release
     "steps",  # the step folder contract: about.toml, condition, environment
     "explain",  # hausmeister steps: the run order, and why a step does not run
-    "config",  # config.toml: [general]
     "selfupdate",  # git fetch and checkout of the newest v* tag
     "tmux",  # start or attach the tmux session
     "sudo",  # sudo -v once, keep it alive

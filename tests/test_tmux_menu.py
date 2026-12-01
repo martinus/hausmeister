@@ -1,4 +1,4 @@
-"""tmux re-exec, [general] config and the end menu. The tests use a fake tmux
+"""tmux re-exec and the end menu. The tests use a fake tmux
 script and fake exec and run functions: nothing starts the real tmux,
 systemctl."""
 
@@ -17,7 +17,6 @@ from unittest import mock
 from support import write
 
 from hausmeister.cli import main
-from hausmeister.config import General, config_path, load_config, read_config
 from hausmeister.history import run_lock_path
 from hausmeister.power import MENU, RunEnd, end_menu, menu_text
 from hausmeister.system import SCRIPT, try_lock
@@ -53,8 +52,8 @@ class StartTmuxTest(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ, HAS_SESSION_RC="1", CURRENT_SESSION="mine"))
         self.calls = []
 
-    def start(self, use_tmux=True, stdin_is_tty=True):
-        return start_tmux(self.env, use_tmux, stdin_is_tty, fake_exec(self.calls))
+    def start(self, stdin_is_tty=True):
+        return start_tmux(self.env, stdin_is_tty, fake_exec(self.calls))
 
     def tmux_calls(self):
         return self.log.read_text().splitlines() if self.log.exists() else []
@@ -99,11 +98,7 @@ class StartTmuxTest(unittest.TestCase):
         def exec_fn(file, argv):
             raise FileNotFoundError(file)
 
-        self.assertEqual(start_tmux(self.env, True, True, exec_fn), "could not start tmux, running in this terminal.")
-
-    def test_disabled_in_config(self):
-        self.assertEqual(self.start(use_tmux=False), "tmux = false in the config, running in this terminal.")
-        self.assertEqual((self.calls, self.tmux_calls()), ([], []))
+        self.assertEqual(start_tmux(self.env, True, exec_fn), "could not start tmux, running in this terminal.")
 
     def test_not_a_terminal(self):
         self.assertIn("not a terminal", self.start(stdin_is_tty=False))
@@ -139,7 +134,7 @@ class StartTmuxTest(unittest.TestCase):
 
     def test_new_session_keeps_the_options(self):
         with self.assertRaises(Exec):
-            start_tmux(self.env, True, True, fake_exec(self.calls), ("update", "--then", "reboot"))
+            start_tmux(self.env, True, fake_exec(self.calls), ("update", "--then", "reboot"))
         self.assertEqual(self.calls[0][1][-3:], ["update", "--then", "reboot"])
 
     def test_attach_to_running_session(self):
@@ -149,52 +144,8 @@ class StartTmuxTest(unittest.TestCase):
         self.assertEqual(self.calls, [(str(self.tmux), [str(self.tmux), "attach-session", "-t", "=hausmeister"])])
 
     def test_exec_that_returns(self):
-        note = start_tmux(self.env, True, True, lambda file, argv: None)
+        note = start_tmux(self.env, True, lambda file, argv: None)
         self.assertEqual(note, "could not start tmux, running in this terminal.")
-
-
-class ConfigTest(unittest.TestCase):
-    def setUp(self):
-        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
-
-    def test_missing_file(self):
-        self.assertEqual(read_config(self.tmp / "missing.toml"), ({}, ""))
-
-    def test_broken_file(self):
-        config, message = read_config(write(self.tmp / "c.toml", "[general\n"))
-        self.assertEqual(config, {})
-        self.assertIn("Using the defaults.", message)
-
-    def test_general(self):
-        config = load_config(write(self.tmp / "c.toml", "[general]\ntmux = false\n"))
-        self.assertEqual((config.general, config.warnings), (General(tmux=False, self_update=True), []))
-        self.assertEqual(load_config(self.tmp / "missing.toml").general, General())
-
-    def test_wrong_values(self):
-        config = load_config(write(self.tmp / "c.toml", '[general]\ntmux = "no"\n'))
-        self.assertEqual(config.general, General())
-        self.assertEqual(config.warnings, ["config: tmux must be true or false. Using true."])
-        self.assertEqual(load_config(write(self.tmp / "c.toml", 'general = "x"\n')).general, General())
-
-    def test_unknown_keys(self):
-        """A typo, or [select] from v0.7.0, gives a warning instead of being ignored without a word."""
-        config = load_config(write(self.tmp / "c.toml", "[general]\ntmuxx = false\n\n[select]\nsnap = false\n"))
-        self.assertEqual(config.general, General())
-        self.assertEqual(
-            config.warnings,
-            ["config: unknown key select. Ignoring it.", "config: unknown key general.tmuxx. Ignoring it."],
-        )
-
-    def test_location(self):
-        old = os.environ.get("XDG_CONFIG_HOME")
-        os.environ["XDG_CONFIG_HOME"] = str(self.tmp)
-        try:
-            self.assertEqual(config_path(), self.tmp / "hausmeister" / "config.toml")
-        finally:
-            if old is None:
-                del os.environ["XDG_CONFIG_HOME"]
-            else:
-                os.environ["XDG_CONFIG_HOME"] = old
 
 
 class EndMenuTest(unittest.TestCase):
@@ -245,13 +196,9 @@ class EndMenuTest(unittest.TestCase):
 class MainTest(unittest.TestCase):
     """main() with update, start_tmux and end_menu replaced, so nothing real runs."""
 
-    def run_main(self, config_text, stdin_is_tty):
+    def run_main(self, stdin_is_tty):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        if config_text is not None:
-            write(tmp / "hausmeister" / "config.toml", config_text)
-        self.enterContext(
-            mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(tmp), XDG_STATE_HOME=str(tmp / "state"), TERM="xterm")
-        )
+        self.enterContext(mock.patch.dict(os.environ, XDG_STATE_HOME=str(tmp / "state"), TERM="xterm"))
         os.environ.pop("NO_COLOR", None)
         self.enterContext(mock.patch.object(os, "geteuid", return_value=1000))
         self.enterContext(mock.patch.object(os, "isatty", return_value=stdin_is_tty))
@@ -266,25 +213,24 @@ class MainTest(unittest.TestCase):
         self.assertEqual(update.call_args.kwargs["runs_dir"], tmp / "state" / "hausmeister" / "runs")
         return start_tmux, end_menu
 
-    def test_tmux_false_in_config(self):
-        start_tmux, _ = self.run_main("[general]\ntmux = false\n", stdin_is_tty=False)
-        _, use_tmux, stdin_is_tty, exec_fn, argv, _ = start_tmux.call_args.args
-        self.assertEqual(argv, ("update",))
-        self.assertEqual((use_tmux, stdin_is_tty, exec_fn), (False, False, os.execv))
+    def test_tmux_arguments(self):
+        start_tmux, _ = self.run_main(stdin_is_tty=False)
+        _, stdin_is_tty, exec_fn, argv, _ = start_tmux.call_args.args
+        self.assertEqual((stdin_is_tty, exec_fn, argv), (False, os.execv, ("update",)))
 
     def test_menu_only_on_a_terminal(self):
-        start_tmux, end_menu = self.run_main(None, stdin_is_tty=True)
+        start_tmux, end_menu = self.run_main(stdin_is_tty=True)
         self.assertTrue(start_tmux.call_args.args[1])
         end_menu.assert_called_once()
-        self.assertTrue(end_menu.call_args.args[3])  # colours: isatty is True, TERM is set in setUp
-        _, end_menu = self.run_main(None, stdin_is_tty=False)
+        self.assertTrue(end_menu.call_args.args[3])  # colours: isatty is True, TERM is set in run_main
+        _, end_menu = self.run_main(stdin_is_tty=False)
         end_menu.assert_not_called()
 
 
 class RunLockTest(unittest.TestCase):
     def test_another_run_holds_the_lock(self):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(tmp), XDG_STATE_HOME=str(tmp)))
+        self.enterContext(mock.patch.dict(os.environ, XDG_STATE_HOME=str(tmp)))
         self.enterContext(mock.patch.object(os, "geteuid", return_value=1000))
         self.enterContext(mock.patch.object(os, "isatty", return_value=False))
         stderr = self.enterContext(mock.patch("sys.stderr", new=io.StringIO()))

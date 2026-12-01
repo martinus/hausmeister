@@ -80,7 +80,6 @@ def show_run_in_progress(env: Mapping[str, str], stdin_is_tty: bool, exec_fn: Ex
 
 def start_tmux(
     env: Mapping[str, str],
-    use_tmux: bool,
     stdin_is_tty: bool,
     exec_fn: ExecFn,
     argv: tuple[str, ...] = ("update",),
@@ -92,8 +91,6 @@ def start_tmux(
     so that its overview shows what the self-update did."""
     if env.get("TMUX"):
         return ""
-    if not use_tmux:
-        return "tmux = false in the config, running in this terminal."
     if not stdin_is_tty:
         return "stdin is not a terminal, running without tmux."
     tmux = tmux_path(env)

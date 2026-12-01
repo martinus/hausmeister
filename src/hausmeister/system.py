@@ -1,5 +1,5 @@
 """What all other modules need from the operating system: the paths of the
-install and of the XDG folders, messages, file writes, quiet subprocesses and
+install and of the state folder, messages, file writes, quiet subprocesses and
 locks. A helper goes here only when it knows nothing about hausmeister itself."""
 
 import contextlib
@@ -20,23 +20,11 @@ BUILTIN_STEPS = REPO / "steps"
 # For a command that answers at once. Nothing may hang, see docs/design.md.
 QUICK_TIMEOUT = 10.0
 
-# For messages about a value of the wrong type in a TOML file.
-TYPE_NAMES = {str: "a string", bool: "true or false", int: "an integer"}
-
-
-def xdg_dir(variable: str, fallback: str) -> Path:
-    """The folder of hausmeister in an XDG base folder, e.g.
-    $XDG_CONFIG_HOME/hausmeister, or ~/.config/hausmeister without it."""
-    base = os.environ.get(variable) or str(Path.home() / fallback)
-    return Path(base) / "hausmeister"
-
-
-def config_dir() -> Path:
-    return xdg_dir("XDG_CONFIG_HOME", ".config")
-
 
 def state_dir() -> Path:
-    return xdg_dir("XDG_STATE_HOME", ".local/state")
+    """$XDG_STATE_HOME/hausmeister, or ~/.local/state/hausmeister without it."""
+    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local/state")
+    return Path(base) / "hausmeister"
 
 
 def warn(message: str) -> None:

@@ -178,8 +178,7 @@ class RestartEndToEndTest(GitTestCase):
             return core | {module: core[module].replace(header, f" · {{distro.name}} ({release} code)\\n")}
 
         clone = self.make_clone(self.make_origin(["v0.1.0", "v0.2.0"], tree), "v0.1.0")
-        env = dict(os.environ, XDG_CONFIG_HOME=str(self.tmp / "config"), XDG_STATE_HOME=str(self.tmp / "state"))
-        write(self.tmp / "config" / "hausmeister" / "config.toml", "[general]\ntmux = false\n")
+        env = dict(os.environ, XDG_STATE_HOME=str(self.tmp / "state"))  # no tmux: stdin is not a terminal
         proc = subprocess.run(
             [sys.executable, str(clone / "hausmeister.py"), "update"],
             stdin=subprocess.DEVNULL,
@@ -251,15 +250,11 @@ class RunSelfUpdateTest(unittest.TestCase):
     def test_after_restart(self):
         os.environ["HAUSMEISTER_UPDATED"] = "1"
         os.environ["HAUSMEISTER_SELF"] = "ok\tv1 → v2\t2.000"
-        self.assertEqual(run_self_update(True, ["update"]), SelfUpdate("ok", "v1 → v2", 2.0))
-        self.self_update.assert_not_called()
-
-    def test_off_in_config(self):
-        self.assertEqual(run_self_update(False, ["update"]).text, "self_update = false in the config")
+        self.assertEqual(run_self_update(["update"]), SelfUpdate("ok", "v1 → v2", 2.0))
         self.self_update.assert_not_called()
 
     def test_runs(self):
-        self.assertEqual(run_self_update(True, ["update"]).text, "v1, the newest")
+        self.assertEqual(run_self_update(["update"]).text, "v1, the newest")
         self.self_update.assert_called_once_with(SCRIPT, ["update"], os.execv)
 
 
@@ -296,7 +291,7 @@ class TmuxForwardTest(unittest.TestCase):
             tmux = write(Path(tmp) / "tmux", "#!/bin/sh\nexit 1\n", executable=True)
             calls = []
             result = SelfUpdate("ok", "v1 → v2", 1.0)
-            start_tmux({"PATH": tmp}, True, True, lambda file, argv: calls.append(argv), self_result=result)
+            start_tmux({"PATH": tmp}, True, lambda file, argv: calls.append(argv), self_result=result)
         argv = calls[0]
         self.assertEqual(argv[0], str(tmux))
         index = argv.index("HAUSMEISTER_SELF=ok\tv1 → v2\t1.000")

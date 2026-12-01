@@ -2,7 +2,7 @@
 
 How hausmeister works, and why. The other documents say what it does:
 
-- [README.md](../README.md) for users: install, commands, the steps, the config.
+- [README.md](../README.md) for users: install, commands, the steps.
 - [steps/README.md](../steps/README.md) for step authors: the folder, `about.toml`, the variables.
 - [CLAUDE.md](../CLAUDE.md) for the code: the modules, their layers, where new code goes.
 
@@ -62,7 +62,7 @@ with `os.execv`, with the same PID and arguments. One checkout changes the core 
 they always come from the same release.
 
 It skips the self-update when the clone has local changes, when HEAD is on a branch or not exactly at a tag (a
-development checkout), without network (after 30 s), and with `self_update = false`. `HAUSMEISTER_UPDATED=1` in the
+development checkout), and without network (after 30 s). `HAUSMEISTER_UPDATED=1` in the
 environment stops a loop. A failed self-update does not stop the run: it goes on with the current version, and the
 overview says so.
 
@@ -80,8 +80,8 @@ What makes the restart safe:
 
 The run goes into a tmux session `hausmeister`, so you can detach with `Ctrl-b d` and come back with
 `hausmeister update`. When the session exists, `hausmeister update` attaches to it instead of starting a second run.
-Inside tmux already, the run stays in the current pane. Without tmux, without a terminal, or with `tmux = false`, it
-runs in the current terminal.
+Inside tmux already, the run stays in the current pane. Without tmux or without a terminal, it runs in the current
+terminal.
 
 The new session gets `-e PATH=$PATH -e HAUSMEISTER_UPDATED=1` and the result of the self-update. A running tmux
 server gives a new session its own environment, not the one of your shell: tools in `~/.cargo/bin` would be missing,
@@ -183,22 +183,22 @@ the process ends, also after a crash.
 | --- | --- | --- |
 | Format of a step? | A folder per step: optional `about.toml` and `condition`, required `update`. Any language. | You can test a step by hand. Contributors need no Python. |
 | Names of steps? | After the tool (`dnf`, `apt`), not after the distribution | A new distribution needs only new folders. No distribution variants in the files. |
-| Format of `about.toml` and the config? | TOML | In the standard library, has comments, one format for both. YAML is not in the standard library. |
+| Format of `about.toml`? | TOML | In the standard library, has comments. YAML is not in the standard library. |
 | Install and self-update? | git clone. Self-update to the newest `v*` tag. | Simpler than a download with a hash check. A rollback is a checkout of the old tag. |
 | What does the self-update change? | The whole clone: the core and the steps | The core and the steps always come from the same release. |
 | Self-update from tags or from `main`? | Tags | A broken commit on `main` cannot break all your machines. |
 | Own steps? | No. Up to v0.5.1 a folder in `~/.config/hausmeister/steps/<id>/` added a step or replaced a built-in one. Now all steps are in the clone. A new step is a pull request. | Not needed, and it cost code: a second place to load from, the rule for replacing, and the keys of old steps kept alive with warnings. The steps in the clone always match the core of the same release. |
 | Checks for bad step folders? | Only what keeps a run going: a broken step shows red and does not run. No `contract` version. `test_builtin_steps` finds the rest before a release. | All steps are in the clone, so a mistake in a step folder comes from a commit here, and the tests are the place to find it. |
-| Choose the steps? | No. Each step that applies runs. Up to v0.7.0 `hausmeister steps --select` showed a checkbox list in curses and saved the choice in `[select]` of the config, and the key `preselect` said what the first run selected. | A step applies only when its tool is installed, so the list was a second answer to the same question. It cost a curses UI, a byte-preserving rewrite of the config, the first-run flow and a rule for new steps. To turn a step off, remove its tool. If that is ever not enough, a list of steps to skip in `[general]` is a few lines. |
+| Choose the steps? | No. Each step that applies runs. Up to v0.7.0 `hausmeister steps --select` showed a checkbox list in curses and saved the choice in `[select]` of the config, and the key `preselect` said what the first run selected. | A step applies only when its tool is installed, so the list was a second answer to the same question. It cost a curses UI, a byte-preserving rewrite of the config, the first-run flow and a rule for new steps. To turn a step off, remove its tool. |
 | Count the downloads of each step? | No. From v0.3.0 to v0.7.0 each step ran in a systemd scope with `IPAccounting=yes`, and the overview had a column in MB. | It was the most fragile part of the core: a transient slice through `sudo busctl`, a process to keep it alive, each step held on a pipe until it was moved into its scope, `systemd-run` behind `$SUDO`, and the key `services` for steps that download in a daemon. It needed root and cgroup v2, and missed distrobox. The time of a step says enough. |
-| Options? | Only `--then`. Everything else is in the config. No dry run. | `hausmeister steps` shows what would run. The tests cover the core, and you can run each step by hand. |
+| Options? | Only `--then`. No dry run. | `hausmeister steps` shows what would run. The tests cover the core, and you can run each step by hand. |
 | `apt-get full-upgrade` or `upgrade`? | `full-upgrade` | Both stay in the current release. You watch the run in tmux and can stop it. |
 | Install firmware updates? | No. `fwupd` only reports them. | Firmware updates can need a reboot, so you install them yourself. |
 | A `pip` step? | No | `pip install --user` fails on Ubuntu 24.04 (PEP 668). pipx and uv cover your own Python tools. |
 | End of a run? | A menu: reboot, power off, quit | Useful after a kernel update, like in topgrade. Up to v0.2.0 it also had `s` for a shell in the pane. Nobody used it. |
-| Reboot when nobody is there? | `--then`, an option per run, not a config setting. Not after a failure. A countdown of 30 s. | You decide each time when you can leave the machine. A failure stays on the screen. The countdown is the last chance to stop it. |
+| Reboot when nobody is there? | `--then`, an option per run. Not after a failure. A countdown of 30 s. | You decide each time when you can leave the machine. A failure stays on the screen. The countdown is the last chance to stop it. |
 | Keep the logs of more than one run? | The last 10, each in its own folder with the overview | After a reboot from the end menu, the overview on the screen is gone. `hausmeister log` shows it again. |
-| Config file? | One file, `[general]` only. hausmeister never writes it. | Your comments and settings stay untouched. |
+| Config file? | No. Up to v0.8.0 `~/.config/hausmeister/config.toml` had `[general]` with `tmux` and `self_update`, and up to v0.7.0 `[select]`. An old file is ignored. | Both settings said again what hausmeister finds out itself. The self-update already skips a clone on a branch, so a branch keeps an old release. The run stays out of tmux inside tmux, without tmux and without a terminal. The file cost a module, warnings for wrong types and unknown keys, and a place to look when a run behaves differently. |
 | Name of the step's metadata file? | `about.toml`. Up to v0.3.0 it was `info.toml`. | Sorted by name, it comes first, before `condition` and `update`, in every locale. |
 | A `name` for each step? | No, up to v0.3.0 there was one. The folder name is the only name, and `about.toml` is optional. | The names mostly said the id again, e.g. `dnf` and "System packages (dnf)". The `description` says what a step updates. A step can be just an `update` script. |
 | Same header in each step script? | Yes: `#!/usr/bin/env bash` and `set -uo pipefail`, checked by a test. No `-e`. The core does not add it. | `-u` finds typos, `pipefail` failed pipes. Steps check exit codes themselves, e.g. `fwupdmgr` returns 2 for nothing to do. A step must also run by hand and in any language, so the core cannot wrap it. |

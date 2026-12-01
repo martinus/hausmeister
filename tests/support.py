@@ -12,12 +12,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-# No test may touch the real config, logs or lock in your home folder. Tests
-# that need these folders set their own.
-_XDG = tempfile.mkdtemp(prefix="hausmeister-tests-")
-atexit.register(shutil.rmtree, _XDG, ignore_errors=True)
-os.environ["XDG_CONFIG_HOME"] = os.path.join(_XDG, "config")
-os.environ["XDG_STATE_HOME"] = os.path.join(_XDG, "state")
+# No test may touch the real logs or lock in your home folder. Tests that
+# need the state folder set their own.
+_STATE = tempfile.mkdtemp(prefix="hausmeister-tests-")
+atexit.register(shutil.rmtree, _STATE, ignore_errors=True)
+os.environ["XDG_STATE_HOME"] = _STATE
 
 from hausmeister.distro import Distro  # noqa: E402
 from hausmeister.steps import State, Step  # noqa: E402
