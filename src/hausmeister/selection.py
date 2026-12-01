@@ -108,16 +108,15 @@ def curses_select(selection: Selection, title: str) -> bool:
     def ui(screen: curses.window) -> bool:
         try:
             curses.curs_set(0)
-            curses.use_default_colors()  # the background of the terminal, not grey or black
-            curses.init_pair(1, curses.COLOR_RED, -1)
         except curses.error:
             pass
-        looks = {
-            Look.PHASE: curses.A_BOLD,
-            Look.STEP: curses.A_NORMAL,
-            Look.OFF: curses.A_DIM,
-            Look.BROKEN: curses.color_pair(1) if curses.has_colors() else curses.A_NORMAL,
-        }
+        try:
+            curses.use_default_colors()  # the background of the terminal, not grey or black
+            curses.init_pair(1, curses.COLOR_RED, -1)
+            red = curses.color_pair(1)
+        except curses.error:
+            red = curses.A_BOLD  # no colours: broken still stands out
+        looks = {Look.PHASE: curses.A_BOLD, Look.STEP: curses.A_NORMAL, Look.OFF: curses.A_DIM, Look.BROKEN: red}
         offset = 0
         while True:
             height, width = screen.getmaxyx()

@@ -250,11 +250,11 @@ The overview shows one line per step that ran, then one short line for the steps
 
                                                                                 time    download
  ok        self            v0.3.0 → v0.4.0                                        1s
- ok        dnf             System packages (dnf)                              3m 05s    412.3 MB
- ok        flatpak-user    Flatpak apps (user)                                    9s   1187.0 MB
+ ok        dnf                                                                3m 05s    412.3 MB
+ ok        flatpak-user                                                           9s   1187.0 MB
  ok        fwupd           Firmware updates available. Run: fwupdmgr update       4s      0.1 MB
- FAILED    rustup          Rust toolchains                                        6s      0.0 MB
- ok        pipx            pipx apps                                             12s     23.4 MB
+ FAILED    rustup                                                                 6s      0.0 MB
+ ok        pipx                                                                  12s     23.4 MB
  ───────────────────────────────────────────────────────────────────────────────────────────────
  total                                                                        3m 37s   1622.8 MB
 
@@ -337,21 +337,30 @@ hausmeister keeps the last 10 runs and removes the older folders. Only folders w
 ### The selection UI
 
 ```text
- hausmeister · select steps · Fedora Linux 44
+ hausmeister · select steps · Fedora Linux 44 · saves to ~/.config/hausmeister/config.toml
 
- > [x] dnf             installed      System packages, with dnf upgrade. Stays in the current release.
-   [x] flatpak-system  installed      Flatpak apps installed for all users
-   [ ] flatpak-user    not in use     Flatpak apps installed with --user
-   [x] fwupd           installed      Checks for firmware updates, installs nothing
-   [x] rustup          installed      Rust toolchains
-   [ ] apt             not installed  System packages, with apt-get full-upgrade. Stays in the current release.
-   [ ] my-backup       broken: update is not executable
+ prepare
+       no steps
+
+ system
+   [ ] apt             not installed, missing apt-get                    sudo
+ > [x] dnf             System packages, with dnf upgrade. Stays in the current release.  sudo
+   [x] fwupd           Checks for firmware updates, installs nothing     sudo
+
+ tools
+   [x] flatpak-system  Flatpak apps installed for all users              sudo
+   [ ] flatpak-user    not in use here, its condition says no
+   [x] rustup          Rust toolchains
+   [x] cargo           Programs installed with cargo install, with cargo-update  after rustup
+
+ cleanup
+   [ ] my-backup       broken: update is not executable                  own step in ~/.config/hausmeister/steps/
 
    System packages, with dnf upgrade. Stays in the current release.
  ↑↓/jk move · space toggle · a all · n none · enter save · q cancel
 ```
 
-- Show all steps in run order, with their state and `description`. The line above the keys shows the whole `description` of the step under the cursor, in case the line cuts it off.
+- Show all steps by phase, in run order, like `hausmeister steps`: the `description` of a step that applies, else why it does not apply, and the tags. The line above the keys shows the whole `description` of the step under the cursor, in case the line cuts it off.
 - Each step has one of four states: "installed", "not installed" (from `when_installed`), "not in use" (from `condition`) or "broken" (with the reason). Steps that do not apply are dim. You can still select them, so they run when they apply later.
 - The UI runs the `condition` files in parallel threads, so it opens fast.
 - Keys: `↑` `↓` or `j` `k` to move, `Space` to toggle, `a` to select all steps that apply, `n` to select none, `Enter` to save, `q` or `Esc` to cancel.

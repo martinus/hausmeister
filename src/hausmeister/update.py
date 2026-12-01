@@ -44,7 +44,7 @@ def steps_to_run(steps: list[Step], selection: dict[str, bool] | None) -> tuple[
     """The steps that run, see skip_reason(), and notes for the overview."""
     to_run = [s for s in steps if not skip_reason(s, selection)]
     if selection is None:
-        return to_run, ["No selection saved, so the default steps ran. Run hausmeister steps --select to choose."]
+        return to_run, ["No selection saved, so the preselected steps ran. Run hausmeister steps --select to choose."]
     new = [s.id for s in steps if skip_reason(s, selection) == NEW]
     notes = []
     if new:

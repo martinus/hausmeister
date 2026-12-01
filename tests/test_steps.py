@@ -54,15 +54,23 @@ class LoadStepTest(unittest.TestCase):
     def test_keys_of_old_steps(self):
         """Own steps of v0.3.0 and before keep working, with a warning for each old key."""
         step = self.load(info='needs = "a"\ndefault = false\norder = 10\n')
-        self.assertEqual((step.broken, step.when_installed, step.preselect), ("", "a", False))
+        self.assertEqual((step.broken, step.when_installed, step.preselect, step.phase), ("", "a", False, "system"))
         self.assertEqual(
             step.warnings,
             [
+                "about.toml: order is not used any more, this step runs in phase system",
                 "about.toml: needs is now called when_installed",
                 "about.toml: default is now called preselect",
-                "about.toml: order is not used any more: use phase and after",
             ],
         )
+
+    def test_old_order_keeps_its_place(self):
+        """A snapshot with order 1 still runs before the system packages."""
+        cases = [("1", "prepare"), ("10", "system"), ("50", "tools"), ("95", "cleanup"), ('"x"', "tools")]
+        cases.append(('1\nphase = "cleanup"', "cleanup"))  # an own phase wins
+        for i, (order, phase) in enumerate(cases):
+            with self.subTest(order=order):
+                self.assertEqual(load_step(make_step(self.tmp / str(i), "s", info=f"order = {order}\n")).phase, phase)
 
     def test_old_condition_name(self):
         folder = make_step(self.tmp, "s", info=None)
@@ -183,6 +191,12 @@ class LoadStepsTest(unittest.TestCase):
         self.assertEqual(ids, ["d", "a", "b", "c"])
         self.assertEqual(steps["a"].broken, "after: a cycle with b, c")
         self.assertEqual(steps["d"].broken, "")
+
+    def test_waiting_for_a_cycle_is_no_cycle(self):
+        """e only waits for a step of the cycle: e is fine, and runs after it."""
+        ids, steps = self.order(a='after = "b"\n', b='after = "a"\n', e='after = "a"\n', f="")
+        self.assertEqual(ids, ["f", "a", "b", "e"])
+        self.assertEqual([steps[i].broken for i in "abef"], ["after: a cycle with b", "after: a cycle with a", "", ""])
 
     def test_own_folder_replaces_builtin_as_a_whole(self):
         builtin, own = self.tmp / "builtin", self.tmp / "own"

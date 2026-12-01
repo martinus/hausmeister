@@ -167,12 +167,14 @@ class RestartEndToEndTest(GitTestCase):
         core["hausmeister.py"] = (ROOT / "hausmeister.py").read_text()
         core[".gitignore"] = (ROOT / ".gitignore").read_text()  # __pycache__/ is no local change
         module = "src/hausmeister/update.py"
-        note = "No selection saved, so the default steps ran."
+        note = "No selection saved, so the preselected steps ran."
         self.assertEqual(core[module].count(note), 1)
 
         def tree(release):
             return core | {
-                module: core[module].replace(note, f"No selection saved, so the default steps ran ({release} code).")
+                module: core[module].replace(
+                    note, f"No selection saved, so the preselected steps ran ({release} code)."
+                )
             }
 
         clone = self.make_clone(self.make_origin(["v0.1.0", "v0.2.0"], tree), "v0.1.0")
