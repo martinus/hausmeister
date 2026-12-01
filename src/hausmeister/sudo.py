@@ -7,8 +7,9 @@ Everything about the password and its cache goes here.
 
 import subprocess
 import threading
+from collections.abc import Callable
 
-from hausmeister.system import run_quiet
+from hausmeister.system import run_quiet, write_all
 
 SUDO_VALIDATE = ["sudo", "-v"]
 SUDO_REFRESH = ["sudo", "-n", "-v"]
@@ -23,6 +24,30 @@ def cache_sudo(command: list[str] | None = None) -> bool:
         return subprocess.run(command or SUDO_VALIDATE).returncode == 0  # no timeout: you type the password
     except (OSError, KeyboardInterrupt):
         return False
+
+
+NO_PASSWORD_MENU = " [r] try again · [c] continue without them · [q] quit"
+QUIT_KEYS = ("q", "Q", "", "\x03", "\x04", "\x1b")  # "" is Ctrl-C or the end of the input
+
+
+def get_sudo(root_steps: list[str], ask: Callable[[], str] | None, out_fd: int = 1) -> bool | None:
+    """Ask for the sudo password. If sudo does not get it, e.g. after Ctrl-C
+    at the prompt, ask what to do: ask() returns a key. Without ask (no
+    terminal), go on without the steps that need root. Returns True if sudo
+    has the password, False to go on without it, None to quit."""
+    while not cache_sudo():
+        if ask is None:
+            return False
+        write_all(
+            out_fd, f"\n sudo has no password. These steps need it: {', '.join(root_steps)}.\n{NO_PASSWORD_MENU}\n"
+        )
+        while (key := ask()) not in ("r", "c", *QUIT_KEYS):
+            pass
+        if key == "c":
+            return False
+        if key != "r":
+            return None
+    return True
 
 
 class SudoKeepAlive:

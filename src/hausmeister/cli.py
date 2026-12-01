@@ -143,6 +143,7 @@ def update_command(args: argparse.Namespace, argv: list[str]) -> int:
                 self_result=self_result,
                 running_version=version(),
                 title=tmux_window_name,
+                ask=(lambda: read_key(0)) if interactive else None,
             )
     return finish(end, args.then, interactive)
 

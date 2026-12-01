@@ -93,7 +93,7 @@ class RunRecord:
     info: RunInfo
 
     def save(
-        self, results: list[Result], stopped: bool, now: datetime.datetime, line: str = "", short: str = ""
+        self, results: list[Result], stopped: str, now: datetime.datetime, line: str = "", short: str = ""
     ) -> None:
         """Write both files, with one more line in the overview and one more
         part in the summary."""

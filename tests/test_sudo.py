@@ -9,10 +9,32 @@ from unittest import mock
 
 from support import FEDORA_44, FIXTURE_STEPS, ROOT, make_step, write
 
-from hausmeister.sudo import SudoKeepAlive, cache_sudo
+from hausmeister.sudo import SudoKeepAlive, cache_sudo, get_sudo
 from hausmeister.update import run_update
 
 SUDO_STEPS = ROOT / "tests" / "fixtures" / "sudo-steps"
+
+
+class GetSudoTest(unittest.TestCase):
+    def get(self, results, keys):
+        results, keys = iter(results), iter(keys)
+        with (
+            mock.patch("hausmeister.sudo.cache_sudo", lambda: next(results)),
+            tempfile.TemporaryFile() as out,
+        ):
+            got = get_sudo(["dnf"], (lambda: next(keys)) if keys else None, out.fileno())
+        return got
+
+    def test_answers(self):
+        self.assertIs(self.get([True], []), True)
+        self.assertIs(self.get([False, True], ["r"]), True)
+        self.assertIs(self.get([False], ["c"]), False)
+        self.assertIs(self.get([False], ["\x1b[A", "q"]), None)  # an arrow key is no answer
+
+    def test_without_terminal_goes_on(self):
+        results = iter([False])
+        with mock.patch("hausmeister.sudo.cache_sudo", lambda: next(results)):
+            self.assertIs(get_sudo(["dnf"], None), False)
 
 
 class CacheSudoTest(unittest.TestCase):
@@ -58,8 +80,10 @@ class UpdateWithSudoTest(unittest.TestCase):
     def sudo_calls(self):
         return self.log.read_text().splitlines() if self.log.exists() else []
 
-    def update(self, *dirs):
-        code = run_update(list(dirs), self.os_release, self.tmp / "no-ostree-booted", self.out.fileno()).code
+    def update(self, *dirs, keys=None):
+        keys = iter(keys) if keys is not None else None
+        ask = (lambda: next(keys)) if keys is not None else None
+        code = run_update(list(dirs), self.os_release, self.tmp / "no-ostree-booted", self.out.fileno(), ask=ask).code
         self.out.seek(0)
         return code, self.out.read().decode()
 
@@ -81,6 +105,30 @@ class UpdateWithSudoTest(unittest.TestCase):
         self.assertIn("user step", out)
         self.assertIn(" ✘ root · not run\n   Reason: No sudo password\n", out)
         self.assertEqual(self.sudo_calls(), ["validate"])
+
+    def test_no_password_continue_without_root_steps(self):
+        self.sudo(validate_ok=False)
+        code, out = self.update(SUDO_STEPS, keys=["x", "c"])  # x is no answer, it asks on
+        self.assertEqual(code, 1)
+        self.assertIn(" sudo has no password. These steps need it: root.\n [r] try again", out)
+        self.assertIn("user step", out)
+        self.assertIn(" ✘ root · not run\n   Reason: No sudo password\n", out)
+
+    def test_no_password_quit(self):
+        self.sudo(validate_ok=False)
+        for key in ("q", ""):  # "" is Ctrl-C
+            with self.subTest(key=repr(key)):
+                code, out = self.update(SUDO_STEPS, keys=[key])
+                self.assertEqual(code, 1)
+                self.assertNotIn("user step", out)
+                self.assertFalse(self.marker.exists())
+                self.assertIn(" Stopped at the sudo password. No step ran.", out)
+                self.assertNotIn("No step applies", out)
+
+    def test_no_password_try_again(self):
+        self.sudo(validate_ok=False)
+        self.update(SUDO_STEPS, keys=["r", "r", "q"])
+        self.assertEqual(self.sudo_calls(), ["validate"] * 3)
 
     def test_no_prompt_without_sudo_step(self):
         self.update(FIXTURE_STEPS)

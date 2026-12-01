@@ -220,7 +220,7 @@ This part comes before the sudo part, so that hausmeister asks for the password 
 ### 4. Cache sudo
 
 1. If no step that applies has `sudo = true`, skip this part.
-2. Run `sudo -v` one time. This shows the password prompt. If it fails, all steps with `sudo = true` fail with the reason "No sudo password". The other steps still run.
+2. Run `sudo -v` one time. This shows the password prompt. If sudo does not get the password, e.g. after `Ctrl-C` at the prompt or a wrong password, ask at once: `[r] try again · [c] continue without them · [q] quit`, and name the steps that need it. With `c`, all steps with `sudo = true` fail with the reason "No sudo password", and the other steps still run. With `q` or `Ctrl-C`, no step runs, and the overview says "Stopped at the sudo password. No step ran." Without a terminal, nobody can answer: the run goes on as with `c`.
 3. Start a daemon thread. It runs `sudo -n -v` every 60 seconds to keep the cache alive. A `threading.Event` stops it at the end.
 4. The steps run root commands with `$SUDO`, which is `sudo -n`, or `sudo -n systemd-run --scope ...` to count the downloads.
 
