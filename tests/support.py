@@ -25,6 +25,8 @@ os.environ["XDG_CONFIG_HOME"] = os.path.join(_XDG, "config")
 os.environ["XDG_STATE_HOME"] = os.path.join(_XDG, "state")
 
 from hausmeister.distro import Distro  # noqa: E402
+from hausmeister.steps import State, Step  # noqa: E402
+from hausmeister.system import BUILTIN_STEPS  # noqa: E402
 
 DISTRO = Distro("fedora", "44", "Fedora Linux 44")
 FIXTURE_STEPS = Path(__file__).resolve().parent / "fixtures" / "steps"
@@ -60,8 +62,6 @@ def make_step(
 
 def fake_step(step_id: str, state=None, **kwargs):
     """A built-in step that was not loaded from a folder. Default: it applies here."""
-    from hausmeister.steps import State, Step
-    from hausmeister.system import BUILTIN_STEPS
 
     return Step(id=step_id, path=BUILTIN_STEPS / step_id, state=state or State.INSTALLED, **kwargs)
 
