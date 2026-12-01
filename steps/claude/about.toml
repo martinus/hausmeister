@@ -1,3 +1,2 @@
 description = "Claude Code"
-needs = "claude"
-order = 60
+when_installed = "claude"

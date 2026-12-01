@@ -1,3 +1,2 @@
 description = "GitHub CLI skills"
-needs = "gh"
-order = 71
+when_installed = "gh"

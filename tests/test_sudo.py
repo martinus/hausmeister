@@ -137,7 +137,7 @@ class UpdateWithSudoTest(unittest.TestCase):
     def test_no_prompt_for_sudo_step_that_does_not_apply(self):
         steps = self.tmp / "steps"
         make_step(steps, "absent", info='description = "N"\nsudo = true\nneeds = "hausmeister-test-missing"\n')
-        make_step(steps, "unused", info='description = "N"\nsudo = true\n', check="exit 1\n")
+        make_step(steps, "unused", info='description = "N"\nsudo = true\n', condition="exit 1\n")
         make_step(steps, "off", info='description = "N"\nsudo = true\ndefault = false\n')
         make_step(steps, "user")
         code, _ = self.update(steps)

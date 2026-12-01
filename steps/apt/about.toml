@@ -1,4 +1,4 @@
 description = "System packages, with apt-get full-upgrade. Stays in the current release."
-needs = "apt-get"
+phase = "system"
+when_installed = "apt-get"
 sudo = true
-order = 10

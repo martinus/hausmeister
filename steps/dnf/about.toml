@@ -1,4 +1,4 @@
 description = "System packages, with dnf upgrade. Stays in the current release."
-needs = "dnf"
+phase = "system"
+when_installed = "dnf"
 sudo = true
-order = 10

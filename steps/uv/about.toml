@@ -1,3 +1,2 @@
 description = "Tools installed with uv tool install"
-needs = "uv"
-order = 51
+when_installed = "uv"

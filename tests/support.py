@@ -45,7 +45,7 @@ def make_step(
     step_id: str,
     info: str | None = 'description = "Test"\n',
     update: str | None = "exit 0\n",
-    check: str | None = None,
+    condition: str | None = None,
 ) -> Path:
     folder = root / step_id
     folder.mkdir(parents=True)
@@ -53,8 +53,8 @@ def make_step(
         write(folder / "about.toml", info)
     if update is not None:
         write(folder / "update", "#!/usr/bin/env bash\n" + update, executable=True)
-    if check is not None:
-        write(folder / "check", "#!/usr/bin/env bash\n" + check, executable=True)
+    if condition is not None:
+        write(folder / "condition", "#!/usr/bin/env bash\n" + condition, executable=True)
     return folder
 
 

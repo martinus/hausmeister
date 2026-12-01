@@ -1,4 +1,3 @@
 description = "Flatpak apps installed for all users"
-needs = "flatpak"
+when_installed = "flatpak"
 sudo = true
-order = 30

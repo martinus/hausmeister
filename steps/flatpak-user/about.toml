@@ -1,3 +1,2 @@
 description = "Flatpak apps installed with --user"
-needs = "flatpak"
-order = 31
+when_installed = "flatpak"

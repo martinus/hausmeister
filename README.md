@@ -71,29 +71,29 @@ flowchart LR
 ## Steps
 
 <details>
-<summary><b>19 built-in steps</b>, in run order. A step runs only when its program is installed and it applies here.</summary>
+<summary><b>19 built-in steps</b>, in run order: the system first, then your tools. A step runs only when its program is installed and it applies here.</summary>
 
 | Step | Runs |
 | --- | --- |
 | `apt` | `sudo apt-get update`, `sudo apt-get full-upgrade -y` |
 | `dnf` | `sudo dnf upgrade --refresh -y` |
-| `rpm-ostree` | `sudo rpm-ostree upgrade`, Fedora Atomic only |
-| `snap` | `sudo snap refresh` |
-| `flatpak-system` | `sudo flatpak update --system -y` |
-| `flatpak-user` | `flatpak update --user -y` |
 | `fwupd` | `fwupdmgr get-updates`, only reports. You install firmware with `fwupdmgr update`. |
-| `rustup` | `rustup update` |
-| `cargo` | `cargo install-update -a --git`, needs [cargo-update](https://github.com/nabijaczleweli/cargo-update) |
-| `pipx` | `pipx upgrade-all --include-injected` |
-| `uv` | `uv tool upgrade --all` |
-| `npm` | `npm update -g`, only when the global folder belongs to you |
+| `rpm-ostree` | `sudo rpm-ostree upgrade`, Fedora Atomic only |
 | `claude` | `claude update` |
 | `claude-plugins` | `claude plugin marketplace update` |
+| `distrobox` | `distrobox upgrade --all` |
+| `flatpak-system` | `sudo flatpak update --system -y` |
+| `flatpak-user` | `flatpak update --user -y` |
 | `gh-extensions` | `gh extension upgrade --all` |
 | `gh-skills` | `gh skill update --all` |
 | `micro` | `micro -plugin update` |
-| `distrobox` | `distrobox upgrade --all` |
+| `npm` | `npm update -g`, only when the global folder belongs to you |
+| `pipx` | `pipx upgrade-all --include-injected` |
+| `rustup` | `rustup update` |
+| `cargo` | `cargo install-update -a --git`, needs [cargo-update](https://github.com/nabijaczleweli/cargo-update) |
+| `snap` | `sudo snap refresh` |
 | `tldr` | `tldr --update` |
+| `uv` | `uv tool upgrade --all` |
 
 </details>
 
@@ -106,8 +106,8 @@ A step is a folder with an `update` script, in any language. The folder name is 
 
 ```text
 my-backup/
-├── about.toml   # optional: description = "...", needs = "rsync"
-├── check        # optional: exit code 0 means the step applies here
+├── about.toml   # optional: when_installed = "rsync", phase = "cleanup"
+├── condition    # optional: exit code 0 means the step applies here
 └── update       # exit code 0 means success
 ```
 

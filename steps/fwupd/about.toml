@@ -1,4 +1,4 @@
 description = "Checks for firmware updates, installs nothing"
-needs = "fwupdmgr"
+phase = "system"
+when_installed = "fwupdmgr"
 sudo = true
-order = 35

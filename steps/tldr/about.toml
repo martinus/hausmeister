@@ -1,3 +1,2 @@
 description = "The tldr pages"
-needs = "tldr"
-order = 90
+when_installed = "tldr"

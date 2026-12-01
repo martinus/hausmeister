@@ -1,3 +1,2 @@
 description = "GitHub CLI extensions"
-needs = "gh"
-order = 70
+when_installed = "gh"
