@@ -12,18 +12,14 @@ Read this file first. Then read only what the task needs:
 ## Commands
 
 ```bash
-scripts/check.sh                                                 # everything CI runs, in one go
-python3 -m unittest discover -s tests                            # all tests, about 20 s
+scripts/check.sh                                                 # all that CI runs: ruff, mypy, shellcheck, tests
 python3 -m unittest discover -s tests -p test_architecture.py    # the shape rules below, under 1 s
 python3 -m unittest test_runner.RunnerTest -v                    # one class (run from tests/)
-ruff check . && ruff format --check .                            # lint and format, settings in pyproject.toml
-mypy                                                             # strict, on src/hausmeister
-shellcheck steps/*/condition steps/*/update
-./hausmeister.py --help
+./hausmeister.py steps                                           # the real steps of this machine, changes nothing
 ```
 
-CI runs all of them: run `scripts/check.sh` before you say that a change is done. At the end of a session, `/wrap-up`
-turns what cost time into tests, scripts and lines here, and leaves the repository ready for `/clear`.
+Run `scripts/check.sh` before you say that a change is done. At the end of a session, `/wrap-up` turns what cost
+time into tests, scripts and lines here, and leaves the repository ready for `/clear`.
 
 ## Layout
 
@@ -68,11 +64,11 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | --- | --- |
 | Update one more tool | Only a new folder `steps/<id>/`, see [steps/README.md](steps/README.md). Add a row to the steps table in README.md, in run order (a test checks it), and to the table in PLAN.md. The core knows nothing about specific tools. |
 | Add a key to about.toml | A field in `About` in `steps.py`. Loading and type checks follow from it. Rows in PLAN.md and steps/README.md (a test checks it). |
-| Give the steps a new variable | `base_env()` in `steps.py` for check and update, `Runner.run_step()` for update only. Rows in PLAN.md and steps/README.md (a test checks it). |
+| Give the steps a new variable | `base_env()` in `steps.py` for condition and update, `Runner.run_step()` for update only. Rows in PLAN.md and steps/README.md (a test checks it). |
 | Add a `[general]` setting | A field in `General` in `config.py`, then use `config.general.<name>` in `cli.py`. The config section of README.md. |
 | Explain a failure for all steps | `core_reason()` in `runner.py` |
 | Add a reason why a step does not run | `skip_reason()` in `explain.py`. `hausmeister steps` and the run both use it. |
-| Show something in the overview | `render_overview()` in `overview.py`. The tests compare the whole text. |
+| Show something in the overview | `render_overview()` in `overview.py`. The tests compare the whole text, and `test_docs` the samples in README.md and PLAN.md: copy the new text into them. |
 | Keep something per run | `RunRecord` in `history.py` |
 | Do something at the end of a run | `power.py`, called from `finish()` in `cli.py` |
 | Add a command or an option | `build_parser()` and a function in `cli.py`. Its logic goes into a module of its own. |
@@ -103,7 +99,7 @@ Conventions:
 * Side effects come in as parameters, so tests can pass fakes: `exec_fn`, `run`, `wait`, `read`, `power_fn`, and the
   paths `os_release`, `ostree_booted`, `runs_dir`. No test may run the real sudo, systemctl, tmux or a package
   manager.
-* Enums for fixed sets of values: `State`, `Status`. They are `StrEnum`, so they print as their text.
+* Enums for fixed sets of values, e.g. `State`, `Status`, `Stop`. A `StrEnum` prints as its text.
 * Plain, short sentences in comments, messages and docs, as they are now. Messages are part of the behaviour: tests
   compare them, and README.md shows them.
 * `ruff format` decides the format. Line length 120.
@@ -122,8 +118,5 @@ Conventions:
   second run. exec drops the lock, and the restarted process takes it again.
 * **tmux** gives a new session the environment of its server. `start_tmux` passes `PATH`, `HAUSMEISTER_UPDATED` and
   the self-update result (`HAUSMEISTER_SELF`) with `-e`.
-* **Step scripts start with `#!/usr/bin/env bash` and `set -uo pipefail`.** No `-e`: steps handle exit codes
-  themselves. `test_builtin_steps` checks the header, and that a step folder has only `about.toml`, `condition`, `update`.
-* **Never a release upgrade.** No step may call `dnf system-upgrade`, `rpm-ostree rebase`, `do-release-upgrade` or
-  set `--releasever`. `test_builtin_steps` looks for these words, and the runner fails a step that changed
-  `VERSION_ID`.
+* **Steps** follow the rules in steps/README.md: the script header, never a release upgrade, root only through
+  `$SUDO`. `test_builtin_steps` checks the built-in steps against them.
