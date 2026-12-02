@@ -27,10 +27,11 @@ class GetSudoTest(unittest.TestCase):
 
     def test_answers(self):
         self.assertIs(self.get([True], []), SudoAnswer.HAVE)
-        self.assertIs(self.get([False, True], ["r"]), SudoAnswer.HAVE)
+        self.assertIs(self.get([False, True], ["a"]), SudoAnswer.HAVE)
         self.assertIs(self.get([False], ["c"]), SudoAnswer.WITHOUT)
         self.assertIs(self.get([False], ["C"]), SudoAnswer.WITHOUT)  # Caps Lock
-        self.assertIs(self.get([False, True], ["R"]), SudoAnswer.HAVE)
+        self.assertIs(self.get([False, True], ["A"]), SudoAnswer.HAVE)
+        self.assertIs(self.get([False], ["r", "q"]), SudoAnswer.QUIT)  # r was try again up to v0.9.0, now no answer
         self.assertIs(self.get([False], ["\x1b[A", "q"]), SudoAnswer.QUIT)  # an arrow key is no answer
 
     def test_without_terminal_goes_on(self):
@@ -112,7 +113,7 @@ class UpdateWithSudoTest(unittest.TestCase):
         self.sudo(validate_ok=False)
         code, out = self.update(SUDO_STEPS, keys=["x", "c"])  # x is no answer, it asks on
         self.assertEqual(code, 1)
-        self.assertIn(" sudo has no password. These steps need it: root.\n [r] try again", out)
+        self.assertIn(" sudo has no password. These steps need it: root.\n [a] try again", out)
         self.assertIn("user step", out)
         self.assertIn(" ✘ root · not run\n   Reason: No sudo password\n", out)
 
@@ -129,7 +130,7 @@ class UpdateWithSudoTest(unittest.TestCase):
 
     def test_no_password_try_again(self):
         self.sudo(validate_ok=False)
-        self.update(SUDO_STEPS, keys=["r", "r", "q"])
+        self.update(SUDO_STEPS, keys=["a", "a", "q"])
         self.assertEqual(self.sudo_calls(), ["validate"] * 3)
 
     def test_no_prompt_without_sudo_step(self):

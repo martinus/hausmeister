@@ -313,6 +313,20 @@ class UpdateCommandTest(unittest.TestCase):
         self.assertIn(" ✘ reason · exit code 3\n   Reason: Network is down", out)
         self.assertIn(" Reboot needed (reboot).", out)
 
+    def test_only_the_failed_steps_again(self):
+        """The ids of the failed steps come back in RunEnd, and only runs just those."""
+        steps = self.tmp / "steps"
+        make_step(steps, "a")
+        make_step(steps, "b", update="exit 1\n")
+        make_step(steps, "c", update="exit 2\n")
+        titles = []
+        end = run_update(steps, self.os_release, self.tmp / "x", self.out.fileno(), title=titles.append)
+        self.assertEqual(end.failed, ("b", "c"))
+        titles.clear()
+        end = run_update(steps, self.os_release, self.tmp / "x", self.out.fileno(), title=titles.append, only={"c"})
+        self.assertEqual(titles, ["1/1 c", "1 failed"])
+        self.assertEqual((end.code, end.failed), (1, ("c",)))
+
     def test_title(self):
         titles = []
         steps = self.tmp / "steps"

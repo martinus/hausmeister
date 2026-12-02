@@ -8,7 +8,7 @@ from pathlib import Path
 from support import DISTRO, ROOT, fake_step
 
 from hausmeister.overview import RunInfo, render_overview
-from hausmeister.power import MENU
+from hausmeister.power import menu_text
 from hausmeister.runner import Result
 
 LOG = str(Path.home() / ".local/state/hausmeister/runs/{}/rustup.log")
@@ -22,7 +22,8 @@ def block(path: Path, first_line: str) -> str:
 
 
 def overview(rows: list[tuple], run: str) -> str:
-    """The overview of a run that took 4 minutes, with the end menu."""
+    """The overview of a run that took 4 minutes, with the end menu. A step
+    failed, so the menu offers to run it again."""
     steps = [fake_step(step_id) for step_id, *_ in rows]
     results = [Result(fake_step("self"), "ok", 0, 1.2, note="v0.3.0 → v0.4.0")]
     for s, (_, status, seconds, extra) in zip(steps, rows, strict=True):
@@ -31,7 +32,7 @@ def overview(rows: list[tuple], run: str) -> str:
     started = datetime.datetime(2026, 11, 6, 4, 19)
     info = RunInfo(DISTRO, steps, started, version="v0.4.0")
     text = render_overview(info, results, started + datetime.timedelta(minutes=4), None)
-    return f"{text.rstrip()}\n\n{MENU}"
+    return f"{text.rstrip()}\n\n{menu_text(False, again=True)}"
 
 
 RUSTUP_FAILS = {"tail": ["error: could not download file from 'https://static.rust-lang.org/...'"]}

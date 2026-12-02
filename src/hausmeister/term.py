@@ -24,7 +24,9 @@ def paint(text: str, colour: str, colours: bool) -> str:
 
 @contextlib.contextmanager
 def cbreak(fd: int) -> Iterator[None]:
-    """Keys come one by one, without Enter. Does nothing if fd is no terminal."""
+    """Keys come one by one, without Enter. Does nothing if fd is no terminal.
+    setcbreak flushes: the keys typed before, e.g. into a step that hung, are
+    dropped. So a key meant for a step never chooses in a menu after it."""
     if not os.isatty(fd):
         yield
         return

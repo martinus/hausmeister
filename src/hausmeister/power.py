@@ -1,6 +1,6 @@
 """Power: no sleep while the steps run, and the end of a run: the menu
-(reboot, power off, quit) and --then (reboot or power off on its own). A new
-action at the end of a run goes here, cli.finish() calls it."""
+(again, reboot, power off, quit) and --then (reboot or power off on its own).
+A new action at the end of a run goes here, cli.finish() calls it."""
 
 import contextlib
 import dataclasses
@@ -56,6 +56,7 @@ class RunEnd:
     # note(line, short) saves the overview and the summary of the run again,
     # with one more line in the overview and one more part in the summary.
     note: Note = no_note
+    failed: tuple[str, ...] = ()  # the ids of the steps that failed, for "again" in the menu
 
 
 POWER_WORDS = {"reboot": "Reboot", "poweroff": "Power off"}
@@ -97,32 +98,40 @@ def systemctl_unattended(action: str) -> bool:
 # The menu after the overview
 # ---------------------------------------------------------------------------
 
+# a is far from r and p on the keyboard: a slip can't reboot instead of retry.
+AGAIN_ITEM = ("a", "again")
 MENU_ITEMS = (("r", "reboot"), ("p", "power off"), ("q", "quit"))
-MENU = " " + " · ".join(f"[{key}] {label}" for key, label in MENU_ITEMS)
 MENU_ACTIONS = {"r": "reboot", "p": "poweroff"}  # key: systemctl action
 QUIT_KEYS = ("q", "Q", "\r", "\n", "", "\x03", "\x04", "\x1b")  # "\x1b" is Esc, not an arrow key
 
 
-def menu_text(colours: bool) -> str:
-    """With colours, each key looks like a key cap."""
+def menu_text(colours: bool, again: bool = False) -> str:
+    """The menu line, with "again" first when a step failed. With colours,
+    each key looks like a key cap."""
+    items = ((AGAIN_ITEM,) if again else ()) + MENU_ITEMS
     if not colours:
-        return MENU
-    return " " + "   ".join(f"{KEY_CAP} {key} {KEY_CAP_END} {label}" for key, label in MENU_ITEMS)
+        return " " + " · ".join(f"[{key}] {label}" for key, label in items)
+    return " " + "   ".join(f"{KEY_CAP} {key} {KEY_CAP_END} {label}" for key, label in items)
 
 
-def end_menu(read: Callable[[], str], power_fn: PowerFn, out_fd: int, colours: bool = False) -> None:
+def end_menu(
+    read: Callable[[], str], power_fn: PowerFn, out_fd: int, colours: bool = False, again: bool = False
+) -> bool:
     """The menu after the overview. read() returns a key, power_fn("reboot" or
-    "poweroff") True on success."""
-    menu = menu_text(colours)
+    "poweroff") True on success. With again, the menu offers to run the failed
+    steps again: returns True when you chose that."""
+    menu = menu_text(colours, again)
     write_all(out_fd, menu + "\n")
     while True:
         key = read()
+        if again and key == AGAIN_ITEM[0]:
+            return True
         if action := MENU_ACTIONS.get(key):
             if power_fn(action):
-                return
+                return False
             write_all(out_fd, f" systemctl {action} failed.\n{menu}\n")
         elif key in QUIT_KEYS:
-            return
+            return False
 
 
 # ---------------------------------------------------------------------------
