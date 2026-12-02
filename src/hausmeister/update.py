@@ -39,11 +39,13 @@ def discover(
 
 
 @contextlib.contextmanager
-def root_access(to_run: list[Step], ask: Callable[[], str] | None, out_fd: int = 1) -> Iterator[SudoAnswer]:
+def root_access(
+    to_run: list[Step], ask: Callable[[], str] | None, out_fd: int = 1, colours: bool = False
+) -> Iterator[SudoAnswer]:
     """Ask for the sudo password if a step needs it, and keep it alive until
     the end. ask() reads a key when sudo has no password, see get_sudo()."""
     root_steps = [s.id for s in to_run if s.sudo]
-    answer = get_sudo(root_steps, ask, out_fd) if root_steps else SudoAnswer.HAVE
+    answer = get_sudo(root_steps, ask, out_fd, colours) if root_steps else SudoAnswer.HAVE
     with SudoKeepAlive() if root_steps and answer == SudoAnswer.HAVE else contextlib.nullcontext():
         yield answer
 
@@ -93,7 +95,7 @@ def run_update(
     # press right after the last step must not end hausmeister without it.
     # The sudo prompt comes before: there, Ctrl-C only cancels the prompt.
     ctrl_c = CtrlC()
-    with root_access(to_run, ask, out_fd) as sudo, ctrl_c.counting():
+    with root_access(to_run, ask, out_fd, use_colours(out_fd, env)) as sudo, ctrl_c.counting():
         if sudo == SudoAnswer.QUIT:
             results: list[Result] = []
             stopped: Stop | None = Stop.AT_SUDO
