@@ -11,7 +11,7 @@ import subprocess
 from collections.abc import Callable, Iterator
 
 from hausmeister.system import run_quiet, write_all
-from hausmeister.term import KEY_CAP, KEY_CAP_END
+from hausmeister.term import key_menu
 
 # Idle sleep would stop a run that you left alone, e.g. in the middle of dnf.
 INHIBIT = ("systemd-inhibit", "--what=sleep:idle", "--who=hausmeister", "--why=Updating", "sleep", "infinity")
@@ -106,12 +106,8 @@ QUIT_KEYS = ("q", "Q", "\r", "\n", "", "\x03", "\x04", "\x1b")  # "\x1b" is Esc,
 
 
 def menu_text(colours: bool, again: bool = False) -> str:
-    """The menu line, with "again" first when a step failed. With colours,
-    each key looks like a key cap."""
-    items = ((AGAIN_ITEM,) if again else ()) + MENU_ITEMS
-    if not colours:
-        return " " + " · ".join(f"[{key}] {label}" for key, label in items)
-    return " " + "   ".join(f"{KEY_CAP} {key} {KEY_CAP_END} {label}" for key, label in items)
+    """The menu line, with "again" first when a step failed."""
+    return key_menu(((AGAIN_ITEM,) if again else ()) + MENU_ITEMS, colours)
 
 
 def end_menu(

@@ -41,7 +41,7 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | Module | What it does | Tests |
 | --- | --- | --- |
 | `system.py` | Paths of the clone and the state folder, `warn`, `write_all`, `write_atomic`, `run_quiet` | all |
-| `term.py` | Colours, cbreak mode, reading keys | `test_tmux_menu`, `test_then` |
+| `term.py` | Colours, cbreak mode, reading keys, the menu line of key caps | `test_tmux_menu`, `test_then`, `test_sudo` |
 | `distro.py` | `/etc/os-release`, `VERSION_ID`, Fedora Atomic | `test_distro` |
 | `steps.py` | The step contract: `About` (about.toml keys), `Step`, `State`, `Status`, loading in run order (phase folders, then ids), `when_installed`, conditions, `base_env` | `test_steps`, `test_builtin_steps` |
 | `explain.py` | `hausmeister steps`: the run order, and `skip_reason()`, the one place that decides if a step runs | `test_explain` |

@@ -17,6 +17,14 @@ def use_colours(fd: int, env: Mapping[str, str]) -> bool:
     return os.isatty(fd) and env.get("TERM", "dumb") != "dumb" and "NO_COLOR" not in env
 
 
+def key_menu(items: tuple[tuple[str, str], ...], colours: bool) -> str:
+    """A menu line from (key, label) pairs, the same in each menu: "[r] reboot
+    · [q] quit", and with colours each key looks like a key cap."""
+    if not colours:
+        return " " + " · ".join(f"[{key}] {label}" for key, label in items)
+    return " " + "   ".join(f"{KEY_CAP} {key} {KEY_CAP_END} {label}" for key, label in items)
+
+
 def paint(text: str, colour: str, colours: bool) -> str:
     """text in colour, if colours are on and there is a colour."""
     return f"{colour}{text}{RESET}" if colours and colour else text

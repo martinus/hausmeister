@@ -34,6 +34,26 @@ class GetSudoTest(unittest.TestCase):
         self.assertIs(self.get([False], ["r", "q"]), SudoAnswer.QUIT)  # r was try again up to v0.9.0, now no answer
         self.assertIs(self.get([False], ["\x1b[A", "q"]), SudoAnswer.QUIT)  # an arrow key is no answer
 
+    def test_looks_like_the_end_of_a_run(self):
+        """A red line like a failure in the overview, then a menu like the end
+        menu: key caps with colours, brackets without."""
+        cap, end, red = "\x1b[1;7m", "\x1b[0m", "\x1b[31m"
+        head = " ✘ sudo has no password · these steps need it: dnf"
+        expected = {
+            False: f"{head}\n [a] try again · [c] continue without them · [q] quit",
+            True: f"{red}{head}{end}\n"
+            f" {cap} a {end} try again   {cap} c {end} continue without them   {cap} q {end} quit",
+        }
+        for colours, menu in expected.items():
+            with (
+                self.subTest(colours=colours),
+                mock.patch("hausmeister.sudo.cache_sudo", lambda: False),
+                tempfile.TemporaryFile() as out,
+            ):
+                get_sudo(["dnf"], lambda: "q", out.fileno(), colours)
+                out.seek(0)
+                self.assertEqual(out.read().decode(), f"\n{menu}\n")
+
     def test_without_terminal_goes_on(self):
         results = iter([False])
         with mock.patch("hausmeister.sudo.cache_sudo", lambda: next(results)):
@@ -113,7 +133,7 @@ class UpdateWithSudoTest(unittest.TestCase):
         self.sudo(validate_ok=False)
         code, out = self.update(SUDO_STEPS, keys=["x", "c"])  # x is no answer, it asks on
         self.assertEqual(code, 1)
-        self.assertIn(" sudo has no password. These steps need it: root.\n [a] try again", out)
+        self.assertIn(" ✘ sudo has no password · these steps need it: root\n [a] try again", out)
         self.assertIn("user step", out)
         self.assertIn(" ✘ root · not run\n   Reason: No sudo password\n", out)
 
