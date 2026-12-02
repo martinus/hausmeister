@@ -24,7 +24,7 @@
    > error: could not download file from 'https://static.rust-lang.org/...'
    Full log: ~/.local/state/hausmeister/runs/2026-11-29T04-19-26/rustup.log
 
- [r] reboot · [p] power off · [q] quit
+ [a] again · [r] reboot · [p] power off · [q] quit
 ```
 
 - **Safe.** It never upgrades to a new distribution release, and a failed step does not stop the others.
@@ -64,6 +64,8 @@ Each step that applies to your machine runs: its tool is installed, and its cond
 flowchart LR
     A[self-update] --> B[tmux] --> C[sudo, once] --> D[steps, one by one] --> E[overview] --> F{menu or --then}
 ```
+
+After the overview, a menu: `a` runs the failed steps again, `r` reboots, `p` powers off, `q` quits.
 
 > [!TIP]
 > `--then` takes `reboot`, `poweroff` or `reboot-if-needed`. It counts down 30 s, and any key cancels it. It does nothing when a step failed.

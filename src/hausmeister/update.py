@@ -6,7 +6,7 @@ tmux) and after (--then, the menu)."""
 import contextlib
 import datetime
 import functools
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from pathlib import Path
 
 from hausmeister.distro import KNOWN_DISTROS, OS_RELEASE, OSTREE_BOOTED, Distro, detect_distro
@@ -65,17 +65,19 @@ def run_update(
     running_version: str = "",
     title: Callable[[str], None] | None = None,
     ask: Callable[[], str] | None = None,
+    only: Collection[str] | None = None,
 ) -> RunEnd:
     """Run the steps that apply. With runs_dir, the run gets its own
     folder there, see history.py. title(text) shows the progress, e.g.
     "2/7 dnf", and at the end "done". ask() reads a key when you are at the
-    terminal, see get_sudo()."""
+    terminal, see get_sudo(). only has the ids of the steps to run, for
+    "again" in the end menu: the others that apply do not run."""
     show = title or (lambda text: None)
     distro, steps, env = discover(steps_dir, os_release, ostree_booted)
     write_all(out_fd, f"{product(running_version)} · {distro.name}\n")
 
     started = datetime.datetime.now()
-    to_run = [s for s in steps if not skip_reason(s)]
+    to_run = [s for s in steps if not skip_reason(s) and (only is None or s.id in only)]
     info = RunInfo(distro, steps, started, running_version)
     record = RunRecord(new_run_dir(runs_dir, started) if runs_dir else None, info)
     first = [self_line(self_result)] if self_result else []
@@ -102,6 +104,7 @@ def run_update(
                 )
                 results, ended_early = runner.run_steps(to_run, before_step)
             stopped = Stop.CTRL_C if ended_early else None
+        failed_ids = tuple(r.step.id for r in results if r.failed)  # without the self-update
         results = first + results
         ended = datetime.datetime.now()
         record.save(results, stopped, ended)
@@ -110,4 +113,5 @@ def run_update(
         failed = sum(r.failed for r in results)
         show("stopped" if stopped else f"{failed} failed" if failed else "done")
     code = 1 if stopped or failed else 0
-    return RunEnd(code, any(r.reboot for r in results), functools.partial(record.save, results, stopped, ended))
+    note = functools.partial(record.save, results, stopped, ended)
+    return RunEnd(code, any(r.reboot for r in results), note, failed_ids)

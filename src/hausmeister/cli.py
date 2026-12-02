@@ -5,7 +5,8 @@ and log. `hausmeister update` goes through these phases, in this order:
 2. self-update: may restart the process with the new code
 3. tmux: may replace the process with tmux, which runs it again
 4. the run itself, in update.py
-5. the end: --then, or the menu
+5. the end: --then, or the menu. "again" in the menu runs the failed steps
+   once more, as a run of their own, and shows the menu again
 
 A new command is a new subparser in build_parser() and a function here. Its
 logic goes into a module of its own, below this one in LAYERS.
@@ -14,11 +15,12 @@ logic goes into a module of its own, below this one in LAYERS.
 import argparse
 import os
 import sys
+from collections.abc import Callable, Collection
 
 from hausmeister.explain import render_steps
 from hausmeister.history import run_lock_path, runs_dir_path, show_log
 from hausmeister.power import THEN_CHOICES, RunEnd, end_menu, power, run_then, systemctl, systemctl_unattended
-from hausmeister.selfupdate import RestartFailed, run_self_update, version
+from hausmeister.selfupdate import RestartFailed, SelfUpdate, run_self_update, version
 from hausmeister.system import BUILTIN_STEPS, try_lock, warn
 from hausmeister.term import cbreak, key_within, read_key, use_colours
 from hausmeister.tmux import show_run_in_progress, start_tmux, tmux_window_name
@@ -94,28 +96,55 @@ def update_command(args: argparse.Namespace, argv: list[str]) -> int:
         note = start_tmux(os.environ, interactive, os.execv, argv=tuple(argv), self_result=self_result)
         if note:
             warn(note)
-        end = run_update(
-            BUILTIN_STEPS,
-            runs_dir=runs_dir_path(),
-            self_result=self_result,
-            running_version=version(),
-            title=tmux_window_name,
-            ask=(lambda: read_key(0)) if interactive else None,
-        )
+        end = run_steps(interactive, self_result)
     return finish(end, args.then, interactive)
 
 
-def finish(end: RunEnd, then: str | None, interactive: bool) -> int:
-    """--then, else the menu when you are there. Returns the exit code."""
+def run_steps(interactive: bool, self_result: SelfUpdate | None = None, only: Collection[str] | None = None) -> RunEnd:
+    return run_update(
+        BUILTIN_STEPS,
+        runs_dir=runs_dir_path(),
+        self_result=self_result,
+        running_version=version(),
+        title=tmux_window_name,
+        ask=(lambda: read_key(0)) if interactive else None,
+        only=only,
+    )
+
+
+def run_again(failed: Collection[str]) -> RunEnd | None:
+    """For "again" in the menu: the failed steps once more, without the
+    self-update. None when another run holds the lock."""
+    with try_lock(run_lock_path()) as held:
+        if not held:
+            warn("another run is in progress, so the failed steps do not run again.")
+            return None
+        return run_steps(True, only=failed)
+
+
+def finish(
+    end: RunEnd,
+    then: str | None,
+    interactive: bool,
+    again: Callable[[Collection[str]], RunEnd | None] = run_again,
+) -> int:
+    """--then, else the menu when you are there. Returns the exit code of the
+    last run."""
     if then:
         with cbreak(0):
             if run_then(then, end, 1, lambda timeout: key_within(0, timeout), systemctl_unattended):
                 return end.code
-    if interactive:
-        end_menu(
-            lambda: read_key(0),
-            lambda action: power(action, "from the menu", end.note, systemctl),
-            1,
-            use_colours(1, os.environ),
-        )
+    while interactive and show_menu(end):
+        end = again(end.failed) or end
     return end.code
+
+
+def show_menu(end: RunEnd) -> bool:
+    """The end menu for this run. True when you chose to run the failed steps again."""
+    return end_menu(
+        lambda: read_key(0),
+        lambda action: power(action, "from the menu", end.note, systemctl),
+        1,
+        use_colours(1, os.environ),
+        again=bool(end.failed),
+    )

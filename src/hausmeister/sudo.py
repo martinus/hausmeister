@@ -27,7 +27,8 @@ def cache_sudo(command: list[str] | None = None) -> bool:
         return False
 
 
-NO_PASSWORD_MENU = " [r] try again · [c] continue without them · [q] quit"
+# a, as "again" in the end menu: r there reboots, so r must not mean "try again" here.
+NO_PASSWORD_MENU = " [a] try again · [c] continue without them · [q] quit"
 QUIT_KEYS = ("q", "", "\x03", "\x04", "\x1b")  # "" is Ctrl-C or the end of the input
 
 
@@ -49,11 +50,11 @@ def get_sudo(root_steps: list[str], ask: Callable[[], str] | None, out_fd: int =
         write_all(
             out_fd, f"\n sudo has no password. These steps need it: {', '.join(root_steps)}.\n{NO_PASSWORD_MENU}\n"
         )
-        while (key := ask().lower()) not in ("r", "c", *QUIT_KEYS):  # also with Caps Lock
+        while (key := ask().lower()) not in ("a", "c", *QUIT_KEYS):  # also with Caps Lock
             pass
         if key == "c":
             return SudoAnswer.WITHOUT
-        if key != "r":
+        if key != "a":
             return SudoAnswer.QUIT
     return SudoAnswer.HAVE
 

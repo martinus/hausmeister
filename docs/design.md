@@ -101,7 +101,8 @@ This comes before the sudo prompt, so hausmeister asks for the password only whe
 ### sudo
 
 `sudo -v` once, then a thread runs `sudo -n -v` every 60 s to keep the cache. When sudo gets no password, hausmeister
-asks: try again, continue without the sudo steps (they fail with "No sudo password"), or quit.
+asks: `a` try again, `c` continue without the sudo steps (they fail with "No sudo password"), or `q` quit. Up to
+v0.9.0 try again was `r`, but in the end menu `r` reboots: the same habit must never reboot.
 
 On Fedora and Ubuntu, sudo keeps the cache per terminal (`timestamp_type=tty`). That is why the prompt comes inside
 tmux, and why a step must keep the controlling terminal of hausmeister: in a terminal of its own, `sudo -n` in the
@@ -143,7 +144,7 @@ step fails with "a password is required".
    > error: could not download file from 'https://static.rust-lang.org/...'
    Full log: ~/.local/state/hausmeister/runs/2026-11-06T04-19-26/rustup.log
 
- [r] reboot · [p] power off · [q] quit
+ [a] again · [r] reboot · [p] power off · [q] quit
 ```
 
 The time is right aligned, so the long steps stand out. The time in the header includes the checks and the sudo
@@ -155,7 +156,11 @@ The reason of a failure comes from the reason file of the step, else from `core_
 
 ### The end of a run
 
-A menu: `r` reboot, `p` power off, `q` quit. Without a terminal, hausmeister ends with exit code 1 if a step failed.
+A menu: `a` again, `r` reboot, `p` power off, `q` quit. Without a terminal, hausmeister ends with exit code 1 if a
+step failed. `a` is there only when a step failed. It runs the failed steps once more, without the self-update, as a
+run of its own with its own folder and overview, and then shows the menu again. It takes the run lock first. The
+exit code is the one of the last run. Each key is read in cbreak mode, and `setcbreak` flushes: a key typed into a
+step that hung is dropped, and cannot reboot.
 
 `--then reboot`, `poweroff` or `reboot-if-needed` acts without the menu, for a run that nobody watches. Never after a
 failure or a stop: that stays on the screen. A countdown of 30 s, which any key cancels, is the last chance to stop
@@ -195,7 +200,8 @@ the process ends, also after a crash.
 | `apt-get full-upgrade` or `upgrade`? | `full-upgrade` | Both stay in the current release. You watch the run in tmux and can stop it. |
 | Install firmware updates? | No. `fwupd` only reports them. | Firmware updates can need a reboot, so you install them yourself. |
 | A `pip` step? | No | `pip install --user` fails on Ubuntu 24.04 (PEP 668). pipx and uv cover your own Python tools. |
-| End of a run? | A menu: reboot, power off, quit | Useful after a kernel update, like in topgrade. Up to v0.2.0 it also had `s` for a shell in the pane. Nobody used it. |
+| End of a run? | A menu: again, reboot, power off, quit | Useful after a kernel update, like in topgrade. Up to v0.2.0 it also had `s` for a shell in the pane. Nobody used it. |
+| Retry a failed step? | `a` again in the end menu: only the failed steps, no self-update | A download that timed out often works the second time. `a` is far from `r` and `p` on the keyboard, so a slip cannot reboot instead. The steps that worked are done. |
 | Reboot when nobody is there? | `--then`, an option per run. Not after a failure. A countdown of 30 s. | You decide each time when you can leave the machine. A failure stays on the screen. The countdown is the last chance to stop it. |
 | Keep the logs of more than one run? | The last 10, each in its own folder with the overview | After a reboot from the end menu, the overview on the screen is gone. `hausmeister log` shows it again. |
 | Config file? | No. Up to v0.8.0 `~/.config/hausmeister/config.toml` had `[general]` with `tmux` and `self_update`, and up to v0.7.0 `[select]`. An old file is ignored. | Both settings said again what hausmeister finds out itself. The self-update already skips a clone on a branch, so a branch keeps an old release. The run stays out of tmux inside tmux, without tmux and without a terminal. The file cost a module, warnings for wrong types and unknown keys, and a place to look when a run behaves differently. |
