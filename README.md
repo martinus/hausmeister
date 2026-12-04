@@ -39,14 +39,24 @@ Made for Fedora, Fedora Atomic and Ubuntu 24.04+. Needs Python 3.12+ and git. tm
 ## Install
 
 ```bash
+curl -fsSL https://raw.githubusercontent.com/martinus/hausmeister/main/scripts/install.sh | bash
+```
+
+Run it as yourself, not with sudo. It clones hausmeister to `~/.local/share/hausmeister`, checks out the newest release, and links `~/.local/bin/hausmeister` to it. From then on, hausmeister updates itself. [scripts/install.sh](scripts/install.sh) is short, so read it first if you like.
+
+<details>
+<summary>The same by hand</summary>
+
+```bash
 git clone https://github.com/martinus/hausmeister ~/.local/share/hausmeister
 cd ~/.local/share/hausmeister
 git checkout "$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
 ln -s ~/.local/share/hausmeister/hausmeister.py ~/.local/bin/hausmeister
 ```
 
-> [!IMPORTANT]
-> Check out the newest tag as shown. On a branch, hausmeister counts as a development checkout and doesn't update itself.
+Check out the newest tag as shown. On a branch, hausmeister counts as a development checkout and doesn't update itself.
+
+</details>
 
 ## Use
 
