@@ -190,6 +190,7 @@ the process ends, also after a crash.
 | Names of steps? | After the tool (`dnf`, `apt`), not after the distribution | A new distribution needs only new folders. No distribution variants in the files. |
 | Format of `about.toml`? | TOML | In the standard library, has comments. YAML is not in the standard library. |
 | Install and self-update? | git clone. Self-update to the newest `v*` tag. | Simpler than a download with a hash check. A rollback is the old tag on a branch of its own, which the self-update leaves alone. |
+| Install with one line? | `curl ... scripts/install.sh \| bash`. A shell script, not a command of the core. It never touches a clone that is already there. | Four commands with a tag to pick were too much for a new machine. A `hausmeister install` would be a command you use once, and needs the clone first. The self-update keeps the clone new, so the script only has to do the first clone and the link. |
 | What does the self-update change? | The whole clone: the core and the steps | The core and the steps always come from the same release. |
 | Self-update from tags or from `main`? | Tags | A broken commit on `main` cannot break all your machines. |
 | Own steps? | No. Up to v0.5.1 a folder in `~/.config/hausmeister/steps/<id>/` added a step or replaced a built-in one. Now all steps are in the clone. A new step is a pull request. | Not needed, and it cost code: a second place to load from, the rule for replacing, and the keys of old steps kept alive with warnings. The steps in the clone always match the core of the same release. |
