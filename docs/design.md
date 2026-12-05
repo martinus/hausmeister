@@ -188,6 +188,7 @@ the process ends, also after a crash.
 | --- | --- | --- |
 | Format of a step? | A folder per step: optional `about.toml` and `condition`, required `update`. Any language. | You can test a step by hand. Contributors need no Python. |
 | Names of steps? | After the tool (`dnf`, `apt`), not after the distribution | A new distribution needs only new folders. No distribution variants in the files. |
+| A new release out? | `new-release` reports it in a note with a link to the guide of the distribution. Fails when it cannot download the list. | You decide when to upgrade. The one step with distribution variants: each distribution has its own list of releases. |
 | Format of `about.toml`? | TOML | In the standard library, has comments. YAML is not in the standard library. |
 | Install and self-update? | git clone. Self-update to the newest `v*` tag. | Simpler than a download with a hash check. A rollback is the old tag on a branch of its own, which the self-update leaves alone. |
 | Install with one line? | `curl ... scripts/install.sh \| bash`. A shell script, not a command of the core. It never touches a clone that is already there. | Four commands with a tag to pick were too much for a new machine. A `hausmeister install` would be a command you use once, and needs the clone first. The self-update keeps the clone new, so the script only has to do the first clone and the link. |

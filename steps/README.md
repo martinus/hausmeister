@@ -55,7 +55,7 @@ The folder of a step says its phase. A run goes through the phase folders in the
 | Folder | For | Steps |
 | --- | --- | --- |
 | `01_prepare` | What must happen before any update: a btrfs snapshot, mounting a backup disk | `btrfs-snapshot` |
-| `02_system` | The system itself: the packages of the distribution, the system image, firmware | `apt`, `dnf`, `rpm-ostree`, `fwupd` |
+| `02_system` | The system itself: the packages of the distribution, the system image, firmware | `apt`, `dnf`, `rpm-ostree`, `fwupd`, `new-release` |
 | `03_toolchains` | What other tools are built with: cargo needs the new Rust first | `rustup` |
 | `04_tools` | Everything you use | the others |
 | `05_cleanup` | What comes after all updates: old kernels, caches, unused runtimes | `flatpak-system-unused`, `flatpak-user-unused` |

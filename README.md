@@ -27,7 +27,7 @@
  [a] again · [r] reboot · [p] power off · [q] quit
 ```
 
-- **Safe.** It never upgrades to a new distribution release, and a failed step does not stop the others.
+- **Safe.** It never upgrades to a new distribution release, and a failed step does not stop the others. When a new release is out, it tells you.
 - **One password.** sudo asks once, and the password is kept alive for the whole run.
 - **In tmux.** Detach with `Ctrl-b d`. `hausmeister update` takes you back to the run.
 - **Clear overview.** The time of each step, and why a step failed.
@@ -83,7 +83,7 @@ After the overview, a menu: `a` runs the failed steps again, `r` reboots, `p` po
 ## Steps
 
 <details>
-<summary><b>22 built-in steps</b>, in run order: a snapshot first, then the system, the toolchains, your tools, and the cleanup. A step runs only when its program is installed and it applies here.</summary>
+<summary><b>23 built-in steps</b>, in run order: a snapshot first, then the system, the toolchains, your tools, and the cleanup. A step runs only when its program is installed and it applies here.</summary>
 
 | Step | Runs |
 | --- | --- |
@@ -91,6 +91,7 @@ After the overview, a menu: `a` runs the failed steps again, `r` reboots, `p` po
 | `apt` | `sudo apt-get update`, `sudo apt-get full-upgrade -y` |
 | `dnf` | `sudo dnf upgrade --refresh -y` |
 | `fwupd` | `fwupdmgr get-updates`, only reports. You install firmware with `fwupdmgr update`. |
+| `new-release` | Checks for a new release of Fedora, Ubuntu, Debian or Raspberry Pi OS, only reports. You upgrade yourself, the note links to the guide. |
 | `rpm-ostree` | `sudo rpm-ostree upgrade`, Fedora Atomic only |
 | `rustup` | `rustup update` |
 | `cargo` | `cargo install-update -a --git`, needs [cargo-update](https://github.com/nabijaczleweli/cargo-update) |
@@ -113,7 +114,7 @@ After the overview, a menu: `a` runs the failed steps again, `r` reboots, `p` po
 </details>
 
 > [!WARNING]
-> No step ever upgrades to a new release: no Fedora 44 → 45, no Ubuntu 24.04 → 26.04. You do that yourself. A step that changes `VERSION_ID` fails.
+> No step ever upgrades to a new release: no Fedora 44 → 45, no Ubuntu 24.04 → 26.04. You do that yourself, and `new-release` tells you when one is out. A step that changes `VERSION_ID` fails.
 
 ## Rollback
 
