@@ -9,7 +9,7 @@ from pathlib import Path
 
 OS_RELEASE = Path("/etc/os-release")
 OSTREE_BOOTED = Path("/run/ostree-booted")
-KNOWN_DISTROS = ("fedora", "fedora-atomic", "ubuntu")
+KNOWN_DISTROS = ("debian", "fedora", "fedora-atomic", "raspbian", "ubuntu")
 
 
 @dataclasses.dataclass

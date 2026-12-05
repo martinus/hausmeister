@@ -3,7 +3,7 @@
 
 [tool.ruff]
 line-length = 120
-target-version = "py312"
+target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
@@ -26,7 +26,7 @@ known-first-party = ["hausmeister"]
 support = ["support"]
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.11"
 strict = true
 files = ["src/hausmeister"]  # hausmeister.py has the same module name; test_architecture checks it
 mypy_path = "src"
