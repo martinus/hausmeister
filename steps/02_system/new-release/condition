@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -uo pipefail
+# The one step that knows distributions: each has its own source for the newest release.
+case $HAUSMEISTER_DISTRO in
+ubuntu) command -v do-release-upgrade >/dev/null ;;
+fedora | fedora-atomic | debian | raspbian) command -v curl >/dev/null ;;
+*) exit 1 ;;
+esac

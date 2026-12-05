@@ -83,9 +83,9 @@ class BuiltinStepsTest(unittest.TestCase):
         phase of its own."""
         steps = load_steps(STEPS)
         ids = [s.id for s in steps]
-        self.assertEqual(ids[:6], ["btrfs-snapshot", "apt", "dnf", "fwupd", "rpm-ostree", "rustup"])
+        self.assertEqual(ids[:7], ["btrfs-snapshot", "apt", "dnf", "fwupd", "new-release", "rpm-ostree", "rustup"])
         self.assertEqual(ids[-2:], ["flatpak-system-unused", "flatpak-user-unused"])
-        self.assertEqual({s.phase for s in steps[6:-2]}, {"tools"})
+        self.assertEqual({s.phase for s in steps[7:-2]}, {"tools"})
 
     def test_readme_lists_all_steps_in_run_order(self):
         rows = re.findall(r"^\| `([a-z0-9-]+)` \|", (ROOT / "README.md").read_text(), re.M)
@@ -96,7 +96,9 @@ class BuiltinStepsTest(unittest.TestCase):
         for folder in self.folders():
             for path in folder.iterdir():
                 with self.subTest(file=str(path.relative_to(ROOT))):
-                    text = path.read_text()
+                    # new-release may ask do-release-upgrade if there is a new release, and nothing more.
+                    text = path.read_text().replace("do-release-upgrade -c", "")
+                    text = text.replace("command -v do-release-upgrade", "")
                     for word in FORBIDDEN:
                         self.assertNotIn(word, text)
 
@@ -184,6 +186,90 @@ class BtrfsSnapshotTest(unittest.TestCase):
         old = [f"root.2020-01-0{day}T04-00-00" for day in range(1, 6)]
         kept, _ = self.run_step(*others, *old)
         self.assertEqual(kept, sorted(others + old[3:]))
+
+
+FEDORA_RELEASES = '[{"version": "46 Beta", "variant": "KDE"}, {"version": "45", "variant": "Workstation"}]'
+DEBIAN_STABLE = "Origin: Debian\nSuite: stable\nVersion: 13.8\nCodename: trixie\n"
+PI_IMAGES = '{"os_list": [{"url": "https://downloads.raspberrypi.com/x/2026-12-05-raspios-trixie-arm64.img.xz"}]}'
+
+
+class NewReleaseTest(unittest.TestCase):
+    """new-release/update with a fake curl that serves files by URL, and a
+    fake do-release-upgrade."""
+
+    def run_step(self, distro, version_id, pages=None, ubuntu="", exit_code=0):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        bin_dir = tmp / "bin"
+        cases = "".join(
+            f"  '{url}') cat {write(tmp / f'page{i}', text)};;\n" for i, (url, text) in enumerate((pages or {}).items())
+        )
+        write(
+            bin_dir / "curl",
+            f'#!/bin/sh\nfor url; do :; done\ncase "$url" in\n{cases}  *) exit 22;;\nesac\n',
+            executable=True,
+        )
+        write(bin_dir / "do-release-upgrade", f"#!/bin/sh\ncat {write(tmp / 'ubuntu', ubuntu)}\n", executable=True)
+        note, reason = tmp / "note", tmp / "reason"
+        env = dict(
+            os.environ,
+            PATH=f"{bin_dir}:/usr/bin:/bin",
+            HAUSMEISTER_DISTRO=distro,
+            HAUSMEISTER_VERSION_ID=version_id,
+            HAUSMEISTER_NOTE=str(note),
+            HAUSMEISTER_REASON=str(reason),
+        )
+        step = STEPS / "02_system" / "new-release"
+        self.assertEqual(subprocess.run([step / "condition"], env=env).returncode, 0)
+        result = subprocess.run([step / "update"], env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, exit_code, result.stderr)
+        self.reason = reason.read_text() if reason.exists() else ""
+        return note.read_text() if note.exists() else ""
+
+    def test_fedora(self):
+        pages = {"https://fedoraproject.org/releases.json": FEDORA_RELEASES}
+        self.assertEqual(
+            self.run_step("fedora", "44", pages),
+            "Fedora 45 is out. Upgrade it yourself: https://docs.fedoraproject.org/en-US/quick-docs/upgrading-fedora-offline/\n",
+        )
+        self.assertEqual(self.run_step("fedora", "45", pages), "")  # the beta does not count
+
+    def test_fedora_atomic(self):
+        pages = {"https://fedoraproject.org/releases.json": FEDORA_RELEASES}
+        self.assertIn("/atomic-desktops/", self.run_step("fedora-atomic", "44", pages))
+
+    def test_ubuntu(self):
+        new = "Checking for a new Ubuntu release\nNew release '26.04.1 LTS' available.\n"
+        self.assertEqual(
+            self.run_step("ubuntu", "24.04", ubuntu=new),
+            "Ubuntu 26.04.1 LTS is out. Upgrade it yourself: https://ubuntu.com/server/docs/how-to/software/upgrade-your-release/\n",
+        )
+        self.assertEqual(self.run_step("ubuntu", "26.04", ubuntu="Checking for a new Ubuntu release\n"), "")
+
+    @unittest.skipIf(subprocess.run(["grep", "-rqs", "raspberrypi", "/etc/apt"]).returncode == 0, "a Raspberry Pi")
+    def test_debian(self):
+        pages = {"https://deb.debian.org/debian/dists/stable/Release": DEBIAN_STABLE}
+        self.assertEqual(
+            self.run_step("debian", "12", pages),
+            "Debian 13 (trixie) is out. Upgrade it yourself: https://www.debian.org/releases/stable/releasenotes\n",
+        )
+        self.assertEqual(self.run_step("debian", "13", pages), "")
+        self.assertEqual(self.run_step("debian", "", pages), "")  # testing and unstable
+
+    def test_raspberry_pi_os(self):
+        images = "https://downloads.raspberrypi.com/os_list_imagingutility_v4.json"
+        pages = {"https://deb.debian.org/debian/dists/stable/Release": DEBIAN_STABLE}
+        pages[images] = PI_IMAGES.replace("trixie", "bookworm")
+        self.assertEqual(self.run_step("raspbian", "12", pages), "")  # no images of trixie yet
+        pages[images] = PI_IMAGES
+        self.assertEqual(
+            self.run_step("raspbian", "12", pages),
+            "Raspberry Pi OS 13 (trixie) is out. "
+            "Upgrade it yourself: https://www.raspberrypi.com/documentation/computers/os.html\n",
+        )
+
+    def test_download_fails(self):
+        self.assertEqual(self.run_step("fedora", "44", exit_code=1), "")
+        self.assertEqual(self.reason, "Could not download https://fedoraproject.org/releases.json\n")
 
 
 if __name__ == "__main__":

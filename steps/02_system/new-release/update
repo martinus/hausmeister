@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -uo pipefail
+# Only report a new release, with a link to the upgrade guide. You upgrade yourself.
+# Writes no note when this is the newest release.
+fail() {
+    echo "$1" | tee "$HAUSMEISTER_REASON" >&2
+    exit 1
+}
+
+# In $(...), fail ends only the subshell: call it as x=$(get url) || exit 1.
+get() {
+    curl -fsSL --max-time 30 "$1" || fail "Could not download $1"
+}
+
+out() {
+    echo "$1 is out. Upgrade it yourself: $2" | tee "$HAUSMEISTER_NOTE"
+}
+
+# The newest Fedora: the highest plain number in the list of releases. "45 Beta" does not count.
+fedora() {
+    local list newest
+    list=$(get https://fedoraproject.org/releases.json) || exit 1
+    newest=$(grep -o '"version": *"[0-9]*"' <<<"$list" | grep -o '[0-9]\+' | sort -n | tail -n 1)
+    [[ -n $newest ]] || fail "No release in https://fedoraproject.org/releases.json"
+    if ((newest > HAUSMEISTER_VERSION_ID)); then
+        out "Fedora $newest" "$1"
+    fi
+}
+
+# do-release-upgrade -c only checks. It follows Prompt= in /etc/update-manager/release-upgrades.
+ubuntu() {
+    local text version
+    text=$(timeout 120 do-release-upgrade -c 2>&1 </dev/null)
+    echo "$text"
+    version=$(sed -n "s/^New release '\(.*\)' available\.$/\1/p" <<<"$text")
+    if [[ -n $version ]]; then
+        out "Ubuntu $version" https://ubuntu.com/server/docs/how-to/software/upgrade-your-release/
+    fi
+}
+
+# Debian stable says its version and codename. Raspberry Pi OS follows Debian, months later:
+# it counts once Raspberry Pi Imager offers images of that codename.
+debian() {
+    local release version codename images
+    release=$(get https://deb.debian.org/debian/dists/stable/Release) || exit 1
+    version=$(sed -n 's/^Version: \([0-9]*\).*/\1/p' <<<"$release")
+    codename=$(sed -n 's/^Codename: //p' <<<"$release")
+    [[ -n $version && -n $codename ]] || fail "No version in https://deb.debian.org/debian/dists/stable/Release"
+    ((version > HAUSMEISTER_VERSION_ID)) || return 0
+    if [[ $HAUSMEISTER_DISTRO == raspbian ]] || grep -rqs raspberrypi /etc/apt/sources.list /etc/apt/sources.list.d/; then
+        images=$(get https://downloads.raspberrypi.com/os_list_imagingutility_v4.json) || exit 1
+        grep -q "raspios-$codename-" <<<"$images" || return 0
+        out "Raspberry Pi OS $version ($codename)" https://www.raspberrypi.com/documentation/computers/os.html
+    else
+        out "Debian $version ($codename)" https://www.debian.org/releases/stable/releasenotes
+    fi
+}
+
+# Testing and unstable have no VERSION_ID: they are never behind.
+[[ $HAUSMEISTER_VERSION_ID =~ ^[0-9]+ ]] || exit 0
+HAUSMEISTER_VERSION_ID=${BASH_REMATCH[0]}
+case $HAUSMEISTER_DISTRO in
+fedora) fedora https://docs.fedoraproject.org/en-US/quick-docs/upgrading-fedora-offline/ ;;
+fedora-atomic) fedora https://docs.fedoraproject.org/en-US/atomic-desktops/updates-upgrades-rollbacks/ ;;
+ubuntu) ubuntu ;;
+debian | raspbian) debian ;;
+esac
+exit 0
