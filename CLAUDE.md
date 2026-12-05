@@ -1,7 +1,7 @@
 # hausmeister: guide for agents
 
 `hausmeister update` updates the system packages and your tools with one command, like topgrade. The core is plain
-Python 3.12 without dependencies, in `src/hausmeister/`. Each update step is a folder in `steps/` with small scripts.
+Python 3.11 without dependencies, in `src/hausmeister/`. Each update step is a folder in `steps/` with small scripts.
 
 Read this file first. Then read only what the task needs:
 
@@ -76,7 +76,8 @@ Checked by `tests/test_architecture.py`:
 
 1. **Layers.** Imports go down in `LAYERS` only. If two modules need the same code, move it down. If a low module
    needs to call a high one, pass a function in (see `title` in `run_update`, `exec_fn` in `start_tmux`).
-2. **Standard library only.** The core runs with the Python of Ubuntu 24.04 (3.12) and Fedora.
+2. **Standard library only.** The core runs with the Python of Debian 12 and Raspberry Pi OS (3.11), Ubuntu 24.04
+   and Fedora.
 3. **No imports inside functions.** The self-update checks out new files under the running process and then
    restarts it. A late import could load a module of the other release.
 4. **Never hang.** Each `subprocess.run` has a `timeout=`, or a comment `# no timeout: why` on its line (the sudo

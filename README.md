@@ -1,7 +1,7 @@
 # hausmeister
 
 [![CI](https://github.com/martinus/hausmeister/actions/workflows/ci.yml/badge.svg)](https://github.com/martinus/hausmeister/actions/workflows/ci.yml)
-![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![No dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
@@ -34,7 +34,7 @@
 - **Unattended.** `--then reboot-if-needed` reboots when it's done. No sleep while it runs.
 - **Self-updating.** It updates itself to the newest release before each run.
 
-Made for Fedora, Fedora Atomic and Ubuntu 24.04+. Needs Python 3.12+ and git. tmux is optional.
+Made for Fedora, Fedora Atomic, Ubuntu 24.04+ and Debian 12+, Raspberry Pi OS included. Needs Python 3.11+ and git. tmux is optional.
 
 ## Install
 

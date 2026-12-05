@@ -24,8 +24,8 @@ main() {
 
     [[ $EUID -ne 0 ]] || fail "Run this as yourself, not as root. hausmeister asks for sudo when it needs it."
     command -v git >/dev/null || fail "hausmeister needs git. Install it first."
-    python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' </dev/null 2>/dev/null ||
-        fail "hausmeister needs Python 3.12 or newer as python3."
+    python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' </dev/null 2>/dev/null ||
+        fail "hausmeister needs Python 3.11 or newer as python3."
 
     if [[ -e $dir ]]; then
         git -C "$dir" rev-parse --git-dir </dev/null >/dev/null 2>&1 || fail "$dir is there, but it is not a git clone."

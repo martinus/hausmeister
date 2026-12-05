@@ -29,9 +29,9 @@ It does not do these things yet. Each one is a step folder or a small part of th
 folders, decides which ones apply, runs them and reports. A new tool or a new distribution is a new folder, with no
 change to the core. Steps have the names of tools (`dnf`, `flatpak-user`), never of distributions.
 
-**No dependencies.** The core uses only the standard library of Python 3.12, the Python of Ubuntu 24.04, the oldest
-supported system. Steps use only the tool they update, bash and coreutils. git is needed for the install and the
-self-update. tmux is optional.
+**No dependencies.** The core uses only the standard library of Python 3.11, the Python of Debian 12 and Raspberry
+Pi OS, the oldest supported system. Steps use only the tool they update, bash and coreutils. git is needed for the
+install and the self-update. tmux is optional.
 
 **Never a release upgrade.** No Fedora 44 to 45, no Ubuntu 24.04 to 26.04: that can break things, so you do it
 yourself. No step calls `system-upgrade`, `offline-upgrade`, `rpm-ostree rebase` or `do-release-upgrade`, or sets
@@ -201,6 +201,7 @@ the process ends, also after a crash.
 | `apt-get full-upgrade` or `upgrade`? | `full-upgrade` | Both stay in the current release. You watch the run in tmux and can stop it. |
 | Install firmware updates? | No. `fwupd` only reports them. | Firmware updates can need a reboot, so you install them yourself. |
 | A `pip` step? | No | `pip install --user` fails on Ubuntu 24.04 (PEP 668). pipx and uv cover your own Python tools. |
+| Oldest Python? | 3.11 | Debian 12 and Raspberry Pi OS ship it. CI tests 3.11, and ruff and mypy check for 3.11. |
 | End of a run? | A menu: again, reboot, power off, quit | Useful after a kernel update, like in topgrade. Up to v0.2.0 it also had `s` for a shell in the pane. Nobody used it. |
 | Retry a failed step? | `a` again in the end menu: only the failed steps, no self-update | A download that timed out often works the second time. `a` is far from `r` and `p` on the keyboard, so a slip cannot reboot instead. The steps that worked are done. |
 | Reboot when nobody is there? | `--then`, an option per run. Not after a failure. A countdown of 30 s. | You decide each time when you can leave the machine. A failure stays on the screen. The countdown is the last chance to stop it. |
