@@ -100,9 +100,10 @@ This comes before the sudo prompt, so hausmeister asks for the password only whe
 
 ### sudo
 
-`sudo -v` once, then a thread runs `sudo -n -v` every 60 s to keep the cache. When sudo gets no password, hausmeister
-asks: `a` try again, `c` continue without the sudo steps (they fail with "No sudo password"), or `q` quit. Up to
-v0.9.0 try again was `r`, but in the end menu `r` reboots: the same habit must never reboot.
+First `sudo -n -k true`: when it works, sudo needs no password (`NOPASSWD` in sudoers), and there is no prompt and no
+keep-alive. Else `sudo -v` once, then a thread runs `sudo -n -v` every 60 s to keep the cache. When sudo gets no
+password, hausmeister asks: `a` try again, `c` continue without the sudo steps (they fail with "No sudo password"), or
+`q` quit. Up to v0.9.0 try again was `r`, but in the end menu `r` reboots: the same habit must never reboot.
 
 On Fedora and Ubuntu, sudo keeps the cache per terminal (`timestamp_type=tty`). That is why the prompt comes inside
 tmux, and why a step must keep the controlling terminal of hausmeister: in a terminal of its own, `sudo -n` in the
@@ -219,3 +220,4 @@ the process ends, also after a crash.
 | License? | MIT | Short and permissive, the same as the other projects. |
 | One file for the core? | No. Up to v0.3.0 it was one file. Since then it is a package in `src/hausmeister/`, and `hausmeister.py` only starts it. | At 1900 lines, nobody could read the one file at once, and nothing kept its sections apart. Now each module has one concern, and a test checks the layers. The install and the symlink stay the same. |
 | A plan and a design document? | Up to v0.4.0 there was PLAN.md, the plan for version 1, with the step contract, the steps table, milestones and the test list. Now there is this document. | The plan repeated README.md, steps/README.md and CLAUDE.md, and its milestones and file lists went stale. This document keeps only what is nowhere else: how a run works, and why. |
+| Ask for the password when sudo needs none? | No. `sudo -n -k true` comes first, and when it works there is no prompt and no keep-alive. | With `NOPASSWD`, `sudo -v` may still ask for the password, e.g. when another sudoers line for you has no `NOPASSWD`. `-k` ignores a cached password: it would expire during the run, without a keep-alive. |

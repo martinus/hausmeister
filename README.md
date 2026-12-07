@@ -28,7 +28,7 @@
 ```
 
 - **Safe.** It never upgrades to a new distribution release, and a failed step does not stop the others. When a new release is out, it tells you.
-- **One password.** sudo asks once, and the password is kept alive for the whole run.
+- **One password.** sudo asks once, and the password is kept alive for the whole run. No password, if your sudo needs none.
 - **In tmux.** Detach with `Ctrl-b d`. `hausmeister update` takes you back to the run.
 - **Clear overview.** The time of each step, and why a step failed.
 - **Unattended.** `--then reboot-if-needed` reboots when it's done. No sleep while it runs.

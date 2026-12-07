@@ -17,7 +17,7 @@ from hausmeister.power import RunEnd, no_sleep
 from hausmeister.runner import CtrlC, Result, Runner
 from hausmeister.selfupdate import SelfUpdate
 from hausmeister.steps import Status, Step, base_env, evaluate, load_steps
-from hausmeister.sudo import SudoAnswer, SudoKeepAlive, get_sudo
+from hausmeister.sudo import SudoAnswer, SudoKeepAlive, get_sudo, needs_password
 from hausmeister.system import SCRIPT, warn, write_all
 from hausmeister.term import use_colours
 
@@ -43,10 +43,14 @@ def root_access(
     to_run: list[Step], ask: Callable[[], str] | None, out_fd: int = 1, colours: bool = False
 ) -> Iterator[SudoAnswer]:
     """Ask for the sudo password if a step needs it, and keep it alive until
-    the end. ask() reads a key when sudo has no password, see get_sudo()."""
+    the end. ask() reads a key when sudo has no password, see get_sudo().
+    No question when sudo needs no password."""
     root_steps = [s.id for s in to_run if s.sudo]
-    answer = get_sudo(root_steps, ask, out_fd, colours) if root_steps else SudoAnswer.HAVE
-    with SudoKeepAlive() if root_steps and answer == SudoAnswer.HAVE else contextlib.nullcontext():
+    if not root_steps or not needs_password():
+        yield SudoAnswer.HAVE
+        return
+    answer = get_sudo(root_steps, ask, out_fd, colours)
+    with SudoKeepAlive() if answer == SudoAnswer.HAVE else contextlib.nullcontext():
         yield answer
 
 

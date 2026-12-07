@@ -13,10 +13,18 @@ from collections.abc import Callable
 from hausmeister.system import run_quiet, write_all
 from hausmeister.term import RED, key_menu, paint
 
+SUDO_NO_PASSWORD = ["sudo", "-n", "-k", "true"]
 SUDO_VALIDATE = ["sudo", "-v"]
 SUDO_REFRESH = ["sudo", "-n", "-v"]
 SUDO_REFRESH_INTERVAL = 60.0
 NO_SUDO = "No sudo password"
+
+
+def needs_password(command: list[str] | None = None) -> bool:
+    """False if sudo runs without a password, e.g. NOPASSWD in sudoers. Then
+    there is nothing to ask and nothing to keep alive. -k ignores the cache:
+    a password typed before in this terminal does not count, it expires."""
+    return not run_quiet(command or SUDO_NO_PASSWORD)
 
 
 def cache_sudo(command: list[str] | None = None) -> bool:
