@@ -9,7 +9,7 @@ from unittest import mock
 
 from support import FEDORA_44, FIXTURE_STEPS, ROOT, make_step, write
 
-from hausmeister.sudo import SudoAnswer, SudoKeepAlive, cache_sudo, get_sudo
+from hausmeister.sudo import SudoAnswer, SudoKeepAlive, cache_sudo, get_sudo, needs_password
 from hausmeister.update import run_update
 
 SUDO_STEPS = ROOT / "tests" / "fixtures" / "sudo-steps"
@@ -67,6 +67,13 @@ class CacheSudoTest(unittest.TestCase):
         self.assertFalse(cache_sudo(["/nonexistent/hausmeister-test-sudo"]))
 
 
+class NeedsPasswordTest(unittest.TestCase):
+    def test_result(self):
+        self.assertFalse(needs_password(["true"]))
+        self.assertTrue(needs_password(["false"]))
+        self.assertTrue(needs_password(["/nonexistent/hausmeister-test-sudo"]))
+
+
 class SudoKeepAliveTest(unittest.TestCase):
     def test_refreshes_until_stopped(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -89,6 +96,7 @@ class UpdateWithSudoTest(unittest.TestCase):
         self.out = self.enterContext(tempfile.TemporaryFile())
         self.enterContext(mock.patch("sys.stderr", new=self.enterContext(tempfile.TemporaryFile(mode="w+"))))
         self.sudo(validate_ok=True)
+        self.no_password(False)
         self.enterContext(mock.patch("hausmeister.sudo.SUDO_REFRESH", self.fake("refresh", True)))
         self.enterContext(mock.patch("hausmeister.sudo.SUDO_REFRESH_INTERVAL", 0.05))
 
@@ -97,6 +105,11 @@ class UpdateWithSudoTest(unittest.TestCase):
 
     def sudo(self, validate_ok):
         patcher = mock.patch("hausmeister.sudo.SUDO_VALIDATE", self.fake("validate", validate_ok))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def no_password(self, ok):
+        patcher = mock.patch("hausmeister.sudo.SUDO_NO_PASSWORD", self.fake("check", ok))
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -115,7 +128,7 @@ class UpdateWithSudoTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(self.marker.exists())
         calls = self.sudo_calls()
-        self.assertEqual(calls[0], "validate")
+        self.assertEqual(calls[:2], ["check", "validate"])
         self.assertEqual(calls.count("validate"), 1)
         self.assertGreaterEqual(calls.count("refresh"), 2)
         self.assertFalse(any(t.name == "sudo-keep-alive" for t in threading.enumerate()))
@@ -127,7 +140,7 @@ class UpdateWithSudoTest(unittest.TestCase):
         self.assertFalse(self.marker.exists())
         self.assertIn("user step", out)
         self.assertIn(" ✘ root · not run\n   Reason: No sudo password\n", out)
-        self.assertEqual(self.sudo_calls(), ["validate"])
+        self.assertEqual(self.sudo_calls(), ["check", "validate"])
 
     def test_no_password_continue_without_root_steps(self):
         self.sudo(validate_ok=False)
@@ -151,7 +164,14 @@ class UpdateWithSudoTest(unittest.TestCase):
     def test_no_password_try_again(self):
         self.sudo(validate_ok=False)
         self.update(SUDO_STEPS, keys=["a", "a", "q"])
-        self.assertEqual(self.sudo_calls(), ["validate"] * 3)
+        self.assertEqual(self.sudo_calls(), ["check"] + ["validate"] * 3)
+
+    def test_no_prompt_when_sudo_needs_no_password(self):
+        self.no_password(True)
+        code, _ = self.update(SUDO_STEPS)
+        self.assertEqual(code, 0)
+        self.assertTrue(self.marker.exists())
+        self.assertEqual(self.sudo_calls(), ["check"])  # no validate, no keep-alive
 
     def test_no_prompt_without_sudo_step(self):
         self.update(FIXTURE_STEPS)
