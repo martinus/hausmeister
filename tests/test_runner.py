@@ -200,6 +200,15 @@ class LastLinesTest(unittest.TestCase):
         output = b"\x1b[32mone\x1b[0m\r\n\r\n 10%\r 50%\r100%\r\ntwo  \r\n"
         self.assertEqual(last_lines(output), ["one", "100%", "two"])
 
+    def test_cursor_to_line_start(self):
+        # fwupd moves the cursor with ESC[G, sudo under systemd adds OSC 3008 that ends with ESC \
+        output = (
+            b"\x1b]3008;start=1;comm=sudo\x1b\\Updating lvfs\r\n"
+            b"\x1b[G\x1b[KDownloading 10%\x1b[?25l\x1b[G\x1b[KDownloading 100%\x1b[?25l\x1b[?25h\r\n"
+            b"checksum wrong\r\n\x1b]3008;end=1\x1b\\"
+        )
+        self.assertEqual(last_lines(output), ["Updating lvfs", "Downloading 100%", "checksum wrong"])
+
     def test_only_the_last_lines(self):
         output = "".join(f"line {i}\r\n" for i in range(10)).encode()
         self.assertEqual(last_lines(output, 5), [f"line {i}" for i in range(5, 10)])

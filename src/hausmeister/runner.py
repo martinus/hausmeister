@@ -163,11 +163,13 @@ def copy_output(master: int, proc: subprocess.Popen[bytes], out_fd: int, log: Bi
     return tail
 
 
-ANSI_ESCAPE = re.compile(rb"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
+TO_LINE_START = re.compile(rb"\x1b\[[01]?G")  # fwupd draws its progress bar with this instead of \r
+# CSI sequences, and OSC sequences that end with BEL or ST (systemd sends ESC]3008;...ESC\ around sudo)
+ANSI_ESCAPE = re.compile(rb"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 
 
 def last_lines(output: bytes, count: int = KEEP_LINES) -> list[str]:
-    text = ANSI_ESCAPE.sub(b"", output).decode(errors="replace")
+    text = ANSI_ESCAPE.sub(b"", TO_LINE_START.sub(b"\r", output)).decode(errors="replace")
     lines = []
     for line in text.split("\n"):
         line = line.rstrip("\r").rsplit("\r", 1)[-1].rstrip()  # keep the final state of a progress bar
