@@ -114,7 +114,8 @@ step fails with "a password is required".
 - stdout and stderr go to a new pseudo-terminal (`pty.openpty`), so progress bars work. stdin and the controlling
   terminal stay those of hausmeister, so prompts, sudo and `Ctrl-C` work. Never `pty.spawn`: it gives the step a new
   controlling terminal, and breaks sudo.
-- The output goes to the screen and to `<step>.log`. The last 40 lines stay in memory for the overview.
+- The output goes to the screen and to `<step>.log`. The last 40 lines stay in memory for the overview, as the
+  terminal shows them: `screen.py` follows the cursor moves, so a program that redraws its lines (claude) reads right.
 - A header line shows the time, the position and the id: `── 04:19:26 · 5/7 · rustup ──`. When you attach later, you
   see what runs and since when.
 - `Ctrl-C` reaches the step from the terminal, and the step is "cancelled". hausmeister only notes the time of each
@@ -221,3 +222,4 @@ the process ends, also after a crash.
 | One file for the core? | No. Up to v0.3.0 it was one file. Since then it is a package in `src/hausmeister/`, and `hausmeister.py` only starts it. | At 1900 lines, nobody could read the one file at once, and nothing kept its sections apart. Now each module has one concern, and a test checks the layers. The install and the symlink stay the same. |
 | A plan and a design document? | Up to v0.4.0 there was PLAN.md, the plan for version 1, with the step contract, the steps table, milestones and the test list. Now there is this document. | The plan repeated README.md, steps/README.md and CLAUDE.md, and its milestones and file lists went stale. This document keeps only what is nowhere else: how a run works, and why. |
 | Ask for the password when sudo needs none? | No. `sudo -n -k true` comes first, and when it works there is no prompt and no keep-alive. | With `NOPASSWD`, `sudo -v` may still ask for the password, e.g. when another sudoers line for you has no `NOPASSWD`. `-k` ignores a cached password: it would expire during the run, without a keep-alive. |
+| The log tail in the overview? | The lines as a terminal shows them: `screen.py` follows cursor moves and erases. Up to v0.13.1 it only dropped escape sequences and kept the text after the last `\r`. | claude redraws its lines: it moves the cursor up, writes only the cells that changed, and jumps over blanks. Without the moves, letters and spaces were missing. |

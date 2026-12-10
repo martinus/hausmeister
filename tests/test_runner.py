@@ -209,6 +209,27 @@ class LastLinesTest(unittest.TestCase):
         )
         self.assertEqual(last_lines(output), ["Updating lvfs", "Downloading 100%", "checksum wrong"])
 
+    def test_redrawn_lines(self):
+        # claude goes up a line, writes only the cells that changed, and jumps over blanks with ESC[nG
+        output = (
+            "\x1b7\x1b[r\x1b8\x1b[?25hUpdating\x1b[10Gmarketplaces...\r\r\n"
+            "\x1b[?25l\r\x1b[1A1 m\x1b[5Grketpl\x1b[12Gce could not be\x1b[28Grefreshed\x1b[38G(see"
+            "\x1b[43G--debug):\x1b[53Grnd-ai-knowledgebase\r\r\n"
+            "\u2718\x1b[3GUpdated\x1b[11G3\x1b[13Gmarketplaces,\x1b[27Gbut\x1b[31Gnot\x1b[35Gall\r\r\n"
+            "\x1b[?25h\x1b(B\x0f\x1b[?1016l\x1b[>4m\x1b[<u\x1b7\x1b[r\x1b8"
+        ).encode()
+        self.assertEqual(
+            last_lines(output),
+            [
+                "1 marketplace could not be refreshed (see --debug): rnd-ai-knowledgebase",
+                "\u2718 Updated 3 marketplaces, but not all",
+            ],
+        )
+
+    def test_cursor_moves_and_erase(self):
+        output = b"abcdef\x1b[3D\x1b[KX\r\nline 2\r\nline 3\r\x1b[1A\x1b[2C!\x1b[1B\rlast\x1b[J\r\n\tend\x08\x08ND"
+        self.assertEqual(last_lines(output), ["abcX", "li!e 2", "last", "        eND"])
+
     def test_only_the_last_lines(self):
         output = "".join(f"line {i}\r\n" for i in range(10)).encode()
         self.assertEqual(last_lines(output, 5), [f"line {i}" for i in range(5, 10)])
