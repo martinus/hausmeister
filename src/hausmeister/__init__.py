@@ -10,6 +10,7 @@ each module is for and where new code goes.
 LAYERS = (
     "system",  # paths, messages, files, quiet subprocesses
     "term",  # colours and keys on the terminal
+    "screen",  # what a terminal shows after a stream of output
     "distro",  # /etc/os-release
     "steps",  # the step folder contract: about.toml, condition, environment
     "explain",  # hausmeister steps: the run order, and why a step does not run

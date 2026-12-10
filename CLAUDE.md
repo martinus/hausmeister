@@ -42,6 +42,7 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | --- | --- | --- |
 | `system.py` | Paths of the clone and the state folder, `warn`, `write_all`, `write_atomic`, `run_quiet` | all |
 | `term.py` | Colours, cbreak mode, reading keys, the menu line of key caps | `test_tmux_menu`, `test_then`, `test_sudo` |
+| `screen.py` | What a terminal shows after the output of a step: follows cursor moves and erases, drops colours. Pure text. | `test_runner` |
 | `distro.py` | `/etc/os-release`, `VERSION_ID`, Fedora Atomic | `test_distro` |
 | `steps.py` | The step contract: `About` (about.toml keys), `Step`, `State`, `Status`, loading in run order (phase folders, then ids), `when_installed`, conditions, `base_env` | `test_steps`, `test_builtin_steps` |
 | `explain.py` | `hausmeister steps`: the run order, and `skip_reason()`, the one place that decides if a step runs | `test_explain` |
@@ -62,6 +63,7 @@ Lowest layer first. A module imports only modules above it in this table. The or
 | Update one more tool | Only a new folder `steps/<NN_phase>/<id>/`, see [steps/README.md](steps/README.md). Add a row to the steps table in README.md, in run order (a test checks it). The core knows nothing about specific tools. |
 | Add a key to about.toml | A field in `About` in `steps.py`. Loading and type checks follow from it. A row in steps/README.md (a test checks it). |
 | Give the steps a new variable | `base_env()` in `steps.py` for condition and update, `Runner.run_step()` for update only. A row in steps/README.md (a test checks it). |
+| Show the log tail right for a new escape sequence | `Screen.csi()` in `screen.py` |
 | Explain a failure for all steps | `core_reason()` in `runner.py` |
 | Add a reason why a step does not run | `skip_reason()` in `explain.py`. `hausmeister steps` and the run both use it. |
 | Show something in the overview | `render_overview()` in `overview.py`. The tests compare the whole text, and `test_docs` the samples in README.md and docs/design.md: copy the new text into them. |
